@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
@@ -20,6 +20,20 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "$(PRODUCT_NAME) needs your microphone to record your speaking reps so you can play them back."
+        }
+      ]
+    ],
+    "extra": {
+      "appwriteEndpoint": "https://cloud.appwrite.io/v1",
+      "appwriteProjectId": "REPLACE_WITH_PROJECT_ID",
+      "appwriteAudioBucketId": "REPLACE_WITH_BUCKET_ID",
+      "appwriteAnalyzeFunctionId": "REPLACE_WITH_FUNCTION_ID"
     }
   }
 }

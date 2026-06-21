@@ -1,0 +1,14 @@
+{
+  "name": "analyze-rep",
+  "version": "1.0.0",
+  "description": "Speech Trainer: transcribe a rep (Whisper) and grade it for retrieval speed (Claude).",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "test": "echo \"no tests\" && exit 0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.105.0",
+    "node-appwrite": "^14.1.0"
+  }
+}
