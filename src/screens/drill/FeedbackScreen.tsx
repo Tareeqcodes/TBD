@@ -175,11 +175,23 @@ function ResultBody({
   }
 
   if (result.status === 'error') {
-    const friendly =
-      result.message === 'no_audio'
-        ? 'No recording to analyze.'
-        : "We couldn't analyze that rep, but your playback is above.";
-    return <Notice tone={colors.warning} title="Analysis unavailable" body={friendly} />;
+    if (result.message === 'no_audio') {
+      return (
+        <Notice
+          tone={colors.warning}
+          title="Analysis unavailable"
+          body="No recording to analyze."
+        />
+      );
+    }
+    // Surface the real error while we're still wiring the backend (DEV aid).
+    return (
+      <Notice
+        tone={colors.warning}
+        title="Analysis unavailable"
+        body={`Your playback is above. Error:\n\n${result.message}`}
+      />
+    );
   }
 
   // status === 'ok'

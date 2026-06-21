@@ -16,7 +16,5 @@ export const appwriteConfig = {
 export const isAppwriteConfigured =
   !!appwriteConfig.projectId &&
   !appwriteConfig.projectId.startsWith('REPLACE_WITH') &&
-  !!appwriteConfig.audioBucketId &&
-  !appwriteConfig.audioBucketId.startsWith('REPLACE_WITH') &&
   !!appwriteConfig.analyzeFunctionId &&
   !appwriteConfig.analyzeFunctionId.startsWith('REPLACE_WITH');

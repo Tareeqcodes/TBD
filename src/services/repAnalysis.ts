@@ -1,6 +1,5 @@
 import { File } from 'expo-file-system';
-import { ID } from 'react-native-appwrite';
-import { storage, functions } from '../lib/appwrite';
+import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import type { DrillMode } from '../store/useAppStore';
 import type { RepAnalysis } from '../types/feedback';
@@ -12,8 +11,12 @@ interface AnalyzeArgs {
   userId?: string | null; // wired to Appwrite auth in Build step 2
 }
 
-// Upload the rep's audio to Appwrite Storage, then ask the analyze-rep function
-// to transcribe (Whisper) and grade it (Claude). Keys live only in the function.
+// Send the rep's audio (base64) to the analyze-rep function, which transcribes
+// (Whisper) and grades it (Claude). Keys live only in the function.
+//
+// We deliberately send base64 in the JSON body rather than uploading to Storage
+// first: Expo SDK 54+'s global fetch rejects React Native's {uri,name,type}
+// FormData parts, which breaks react-native-appwrite's multipart upload.
 export async function analyzeRep({
   audioUri,
   mode,
@@ -29,18 +32,17 @@ export async function analyzeRep({
   }
 
   try {
-    // 1. Upload the local recording to Storage.
-    const size = new File(audioUri).size ?? 0;
-    const uploaded = await storage.createFile(
-      appwriteConfig.audioBucketId,
-      ID.unique(),
-      { name: `rep-${Date.now()}.m4a`, type: 'audio/m4a', size, uri: audioUri }
-    );
+    const audioBase64 = await new File(audioUri).base64();
 
-    // 2. Run the backend pipeline (Whisper → Claude), synchronously.
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify({ fileId: uploaded.$id, mode, promptText, userId }),
+      JSON.stringify({
+        audioBase64,
+        mimeType: 'audio/m4a',
+        mode,
+        promptText,
+        userId,
+      }),
       false // sync — we want the result back in this call
     );
 
@@ -48,8 +50,7 @@ export async function analyzeRep({
       return { status: 'error', message: 'Empty response from analysis service.' };
     }
 
-    const parsed = JSON.parse(execution.responseBody) as RepAnalysis;
-    return parsed;
+    return JSON.parse(execution.responseBody) as RepAnalysis;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Analysis failed.';
     return { status: 'error', message };
