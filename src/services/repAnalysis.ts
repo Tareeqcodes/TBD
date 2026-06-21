@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import type { DrillMode } from '../store/useAppStore';
@@ -32,7 +32,11 @@ export async function analyzeRep({
   }
 
   try {
-    const audioBase64 = await new File(audioUri).base64();
+    // Legacy FS API reads the recording's cache URI directly; the new File API
+    // sandboxes reads and rejects it with a "missing READ permission" error.
+    const audioBase64 = await FileSystem.readAsStringAsync(audioUri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
 
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
