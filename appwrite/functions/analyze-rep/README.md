@@ -7,7 +7,7 @@ retrieval speed (Claude `claude-opus-4-8`, structured JSON), then returns
 
 ## Runtime
 - Node 18+ (uses global `fetch` / `FormData` / `Blob`)
-- Entrypoint: `src/main.js`
+- Entrypoint: `main.js`
 - Build command: `npm install`
 
 ## Required environment variables
@@ -37,7 +37,7 @@ appwrite login
 # from repo root, or cd into this folder:
 appwrite functions create \
   --function-id analyze-rep --name analyze-rep \
-  --runtime node-20.0 --entrypoint src/main.js \
+  --runtime node-20.0 --entrypoint main.js \
   --commands "npm install" --scopes files.read databases.write databases.read
 appwrite functions create-deployment \
   --function-id analyze-rep --code . --activate true
