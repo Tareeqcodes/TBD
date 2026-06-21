@@ -1,4 +1,3 @@
-import * as FileSystem from 'expo-file-system/legacy';
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import type { DrillMode } from '../store/useAppStore';
@@ -11,12 +10,37 @@ interface AnalyzeArgs {
   userId?: string | null; // wired to Appwrite auth in Build step 2
 }
 
+// Read a local file:// recording into base64 via React Native's native XHR +
+// FileReader. We avoid expo-file-system here on purpose: in Expo Go the JS FS
+// APIs are scoped to a sub-folder and reject the recorder's cache/Audio path
+// ("missing READ permission"), while native XHR reads it fine.
+function audioUriToBase64(uri: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', uri, true);
+    xhr.responseType = 'blob';
+    xhr.onload = () => {
+      // file:// reads report status 0 on success in React Native.
+      if (xhr.status !== 0 && (xhr.status < 200 || xhr.status >= 300)) {
+        reject(new Error(`Could not read recording (${xhr.status}).`));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const result = String(reader.result); // data:<mime>;base64,XXXX
+        const comma = result.indexOf(',');
+        resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      };
+      reader.onerror = () => reject(new Error('Could not encode recording.'));
+      reader.readAsDataURL(xhr.response as Blob);
+    };
+    xhr.onerror = () => reject(new Error('Could not read recording.'));
+    xhr.send();
+  });
+}
+
 // Send the rep's audio (base64) to the analyze-rep function, which transcribes
 // (Whisper) and grades it (Claude). Keys live only in the function.
-//
-// We deliberately send base64 in the JSON body rather than uploading to Storage
-// first: Expo SDK 54+'s global fetch rejects React Native's {uri,name,type}
-// FormData parts, which breaks react-native-appwrite's multipart upload.
 export async function analyzeRep({
   audioUri,
   mode,
@@ -32,11 +56,7 @@ export async function analyzeRep({
   }
 
   try {
-    // Legacy FS API reads the recording's cache URI directly; the new File API
-    // sandboxes reads and rejects it with a "missing READ permission" error.
-    const audioBase64 = await FileSystem.readAsStringAsync(audioUri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+    const audioBase64 = await audioUriToBase64(audioUri);
 
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
@@ -51,7 +71,10 @@ export async function analyzeRep({
     );
 
     if (!execution.responseBody) {
-      return { status: 'error', message: 'Empty response from analysis service.' };
+      return {
+        status: 'error',
+        message: `No body (exec status=${execution.status}, http=${execution.responseStatusCode}). A "failed" status = the function crashed or timed out — check its Executions log.`,
+      };
     }
 
     return JSON.parse(execution.responseBody) as RepAnalysis;
