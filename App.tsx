@@ -1,16 +1,20 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { DarkTheme, NavigationContainer, Theme } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootNavigator } from './src/navigation/RootNavigator';
+import { useAppStore } from './src/store/useAppStore';
+import { ensureSession } from './src/services/session';
+import { loadProgress, saveProgress, mergeProgress, startProgressSync } from './src/services/progress';
 import { colors } from './src/theme';
 
 const navTheme: Theme = {
-  ...DarkTheme,
+  ...DefaultTheme,
   colors: {
-    ...DarkTheme.colors,
+    ...DefaultTheme.colors,
     background: colors.background,
-    card: colors.surface,
+    card: colors.background,
     text: colors.text,
     border: colors.border,
     primary: colors.accent,
@@ -18,11 +22,53 @@ const navTheme: Theme = {
 };
 
 export default function App() {
+  // Wait for persisted state (streaks, progress, settings) to load before the
+  // first render, so returning users don't flash the onboarding screen.
+  const [hydrated, setHydrated] = useState(useAppStore.persist.hasHydrated());
+  useEffect(() => {
+    const unsub = useAppStore.persist.onFinishHydration(() => setHydrated(true));
+    if (useAppStore.persist.hasHydrated()) setHydrated(true);
+    return unsub;
+  }, []);
+
+  // Once local state is loaded: get a silent anonymous identity, then reconcile
+  // local progress with the cloud (so nothing is lost), and keep them in sync.
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    (async () => {
+      const userId = await ensureSession();
+      if (cancelled || !userId) return;
+      const store = useAppStore.getState();
+      store.setUserId(userId);
+
+      const local = {
+        streak: store.streak,
+        bestReflexMs: store.bestReflexMs,
+        scoreHistory: store.scoreHistory,
+        activeDays: store.activeDays,
+      };
+      const cloud = await loadProgress(userId);
+      if (cancelled) return;
+      if (cloud) {
+        const merged = mergeProgress(local, cloud);
+        useAppStore.getState().hydrateProgress(merged);
+        saveProgress(userId, merged);
+      } else {
+        saveProgress(userId, local);
+      }
+      startProgressSync(userId);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated]);
+
   return (
     <SafeAreaProvider>
       <NavigationContainer theme={navTheme}>
-        <StatusBar style="light" />
-        <RootNavigator />
+        <StatusBar style="dark" />
+        {hydrated ? <RootNavigator /> : <View style={{ flex: 1, backgroundColor: colors.background }} />}
       </NavigationContainer>
     </SafeAreaProvider>
   );

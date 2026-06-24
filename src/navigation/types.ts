@@ -1,14 +1,20 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { DrillMode, SessionLength } from '../store/useAppStore';
 
-// First-run sequence (Section 5d). Demo rep happens BEFORE signup.
+// First-run sequence — matches the onboarding mockup, then the track screen.
+// Welcome → Enable mic → First scenario → Result (+ save progress) → Focus →
+// Track ("which sounds more like you") → main app.
 export type OnboardingStackParamList = {
   Welcome: undefined;
-  MicPermission: undefined;
-  DemoRep: undefined;
-  Signup: undefined;
+  EnableMic: undefined;
+  FirstScenario: undefined;
+  Result: {
+    audioUri: string | null;
+    reflexMs: number | null;
+    durationMs: number;
+  };
+  Focus: undefined;
   TrackSelection: undefined;
-  BaselineDiagnostic: undefined;
 };
 
 // Bottom tabs — the three persistent destinations.
@@ -39,6 +45,10 @@ export type RootStackParamList = {
     totalPrompts: number;
     // local file URI of the rep's recording (null if recording failed)
     audioUri: string | null;
+    // time-to-first-word in ms (null if no speech detected)
+    reflexMs: number | null;
+    // total recorded length in ms
+    durationMs: number;
   };
   SessionSummary: {
     mode: DrillMode;

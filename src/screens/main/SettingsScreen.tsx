@@ -45,7 +45,7 @@ export function SettingsScreen() {
               >
                 <AppText
                   variant="label"
-                  color={active ? '#0E1116' : colors.textMuted}
+                  color={active ? colors.onAccent : colors.textMuted}
                 >
                   {n}s
                 </AppText>

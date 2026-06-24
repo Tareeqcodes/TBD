@@ -26,11 +26,19 @@ const RECORD_OPTIONS = {
   isMeteringEnabled: true,
 };
 
+// Timing the rep captures the core skill metrics.
+export interface RepMeta {
+  /** Time-to-first-word, ms from mic-live to first detected speech (the "reflex"). */
+  reflexMs: number | null;
+  /** Total recorded length, ms. */
+  durationMs: number;
+}
+
 interface Options {
   countdownSeconds: number;
   maxRecordingSeconds: number;
-  /** Called once when the rep stops, with the local file URI (or null). */
-  onComplete: (uri: string | null) => void;
+  /** Called once when the rep stops, with the local file URI (or null) + timing. */
+  onComplete: (uri: string | null, meta: RepMeta) => void;
 }
 
 /**
@@ -54,6 +62,9 @@ export function useDrillSession({
   const meteringRef = useRef(SILENCE_DBFS - 20);
   const lastLoudRef = useRef(0);
   const stoppingRef = useRef(false);
+  // Reflex timing: when the mic went live, and when speech was first detected.
+  const recordStartAtRef = useRef(0);
+  const firstSpeechAtRef = useRef<number | null>(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -74,19 +85,26 @@ export function useDrillSession({
     } catch {
       uri = recorder.uri ?? null;
     }
+    const reflexMs =
+      firstSpeechAtRef.current != null
+        ? firstSpeechAtRef.current - recordStartAtRef.current
+        : null;
     setPhase('done');
-    onCompleteRef.current(uri);
+    onCompleteRef.current(uri, { reflexMs, durationMs: durationRef.current });
   }, [recorder]);
 
   const startRecording = useCallback(() => {
-    lastLoudRef.current = Date.now();
+    const now = Date.now();
+    lastLoudRef.current = now;
+    recordStartAtRef.current = now;
+    firstSpeechAtRef.current = null;
     try {
       recorder.record();
       setPhase('recording');
     } catch {
       // If the mic fails to start, end the rep gracefully with no audio.
       setPhase('done');
-      onCompleteRef.current(null);
+      onCompleteRef.current(null, { reflexMs: null, durationMs: 0 });
     }
   }, [recorder]);
 
@@ -142,6 +160,10 @@ export function useDrillSession({
       }
       if (meteringRef.current > SILENCE_DBFS) {
         lastLoudRef.current = Date.now();
+        // First time speech crosses the threshold = their reflex moment.
+        if (firstSpeechAtRef.current == null) {
+          firstSpeechAtRef.current = Date.now();
+        }
       } else if (
         elapsed > MIN_SPEAK_MS &&
         Date.now() - lastLoudRef.current > SILENCE_HANG_MS

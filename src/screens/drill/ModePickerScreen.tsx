@@ -46,7 +46,7 @@ export function ModePickerScreen({ navigation }: Props) {
               onPress={() => setLength(l)}
               style={[styles.segmentItem, active && styles.segmentItemActive]}
             >
-              <AppText variant="label" color={active ? '#0E1116' : colors.textMuted}>
+              <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
                 {l === 'quick' ? 'Quick · 3' : 'Standard · 5'}
               </AppText>
             </Pressable>

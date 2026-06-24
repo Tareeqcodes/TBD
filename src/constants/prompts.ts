@@ -35,3 +35,11 @@ export function getPrompt(mode: DrillMode, index: number): string {
   const list = SAMPLE_PROMPTS[mode];
   return list[index % list.length];
 }
+
+// The one demo scenario shown during onboarding (screens 3 + 4).
+export const DEMO_SCENARIO = {
+  label: '☕  ROLE-PLAY · CAFÉ',
+  prompt:
+    'The barista got your order wrong. Politely explain the problem and ask them to fix it.',
+  maxSeconds: 45,
+};

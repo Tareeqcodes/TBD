@@ -5,16 +5,23 @@ import Constants from 'expo-constants';
 // environment — never here, never in the app bundle.
 const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string>;
 
+const filled = (v: string) => !!v && !v.startsWith('REPLACE_WITH');
+
 export const appwriteConfig = {
   endpoint: extra.appwriteEndpoint ?? 'https://cloud.appwrite.io/v1',
   projectId: extra.appwriteProjectId ?? '',
   audioBucketId: extra.appwriteAudioBucketId ?? '',
   analyzeFunctionId: extra.appwriteAnalyzeFunctionId ?? '',
+  // Cloud progress backup (optional — local persistence works without it).
+  progressDatabaseId: extra.appwriteProgressDatabaseId ?? '',
+  progressCollectionId: extra.appwriteProgressCollectionId ?? '',
 };
 
 /** True once the placeholders in app.json have been filled with real IDs. */
 export const isAppwriteConfigured =
-  !!appwriteConfig.projectId &&
-  !appwriteConfig.projectId.startsWith('REPLACE_WITH') &&
-  !!appwriteConfig.analyzeFunctionId &&
-  !appwriteConfig.analyzeFunctionId.startsWith('REPLACE_WITH');
+  filled(appwriteConfig.projectId) && filled(appwriteConfig.analyzeFunctionId);
+
+/** True once the cloud progress collection IDs are filled in. */
+export const isProgressSyncConfigured =
+  filled(appwriteConfig.progressDatabaseId) &&
+  filled(appwriteConfig.progressCollectionId);

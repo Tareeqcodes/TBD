@@ -11,10 +11,11 @@ type Props = NativeStackScreenProps<OnboardingStackParamList, 'TrackSelection'>;
 // Same engine, different framing. This flag only tunes microcopy tone later.
 export function TrackSelectionScreen({ navigation }: Props) {
   const setTrack = useAppStore((s) => s.setTrack);
+  const completeOnboarding = useAppStore((s) => s.completeOnboarding);
 
   const choose = (track: Track) => {
     setTrack(track);
-    navigation.navigate('BaselineDiagnostic');
+    completeOnboarding(); // → swaps Root navigator to the main tabs
   };
 
   return (

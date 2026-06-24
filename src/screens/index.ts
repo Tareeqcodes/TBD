@@ -1,10 +1,10 @@
-// Onboarding (Section 5d first-run sequence)
+// Onboarding (mockup flow → track screen)
 export { WelcomeScreen } from './onboarding/WelcomeScreen';
-export { MicPermissionScreen } from './onboarding/MicPermissionScreen';
-export { DemoRepScreen } from './onboarding/DemoRepScreen';
-export { SignupScreen } from './onboarding/SignupScreen';
+export { EnableMicScreen } from './onboarding/EnableMicScreen';
+export { FirstScenarioScreen } from './onboarding/FirstScenarioScreen';
+export { ResultScreen } from './onboarding/ResultScreen';
+export { FocusScreen } from './onboarding/FocusScreen';
 export { TrackSelectionScreen } from './onboarding/TrackSelectionScreen';
-export { BaselineDiagnosticScreen } from './onboarding/BaselineDiagnosticScreen';
 
 // Main tabs
 export { HomeScreen } from './main/HomeScreen';

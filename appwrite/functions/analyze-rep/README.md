@@ -22,14 +22,31 @@ by Appwrite. Enable a **dynamic API key** on the function (Settings → "API key
 with `files.read` scope so it can download from Storage — it arrives on the
 `x-appwrite-key` header. Alternatively set a static `APPWRITE_API_KEY`.
 
-## Optional — server-side rep cap (spec §6/§8)
-Authoritative free-tier cap; the client cap is bypassable. No-ops until set
-**and** a `userId` is passed (wired with auth in Build step 2).
+## Server-side rep cap (spec §6/§8) — cost control
+Authoritative free-tier cap; the client cap is bypassable. The app sends the
+anonymous `userId` + a `subscribed` flag; the function counts each rep **at
+entry, before any paid Whisper/Claude call**, so the cap actually bounds API
+spend. Paid users (`subscribed: true`) are exempt. No-ops (allows everything)
+until the two env vars are set.
+
 | Var | Default | Purpose |
 |---|---|---|
-| `USAGE_DATABASE_ID` | — | Database holding the usage collection |
-| `USAGE_COLLECTION_ID` | — | Collection with attributes: `userId` (string), `day` (string `YYYY-MM-DD`), `count` (integer) |
-| `FREE_REPS_PER_DAY` | `5` | Free reps before the paywall |
+| `USAGE_DATABASE_ID` | — | Database holding the usage collection (can reuse your progress DB) |
+| `USAGE_COLLECTION_ID` | — | Usage collection (attributes below) |
+| `FREE_REPS_PER_DAY` | `5` | Free reps/day before `rep_limit` |
+
+**Usage collection setup** (Appwrite Console → Databases):
+1. Create a collection (e.g. `rep_usage`). Document Security can stay **off** —
+   only the function's API key touches it.
+2. Attributes: `userId` (String 64), `day` (String 16, `YYYY-MM-DD`),
+   `count` (Integer).
+3. The function's **dynamic API key** must have **`databases.read` +
+   `databases.write`** scopes (Function → Settings → enable the API key with
+   those scopes). Then set `USAGE_DATABASE_ID` + `USAGE_COLLECTION_ID` as
+   function variables.
+
+When the cap is hit the function returns `{ "status": "rep_limit" }`, which the
+app shows as the paywall prompt.
 
 ## Deploy (Appwrite CLI)
 ```bash

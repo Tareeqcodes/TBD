@@ -1,33 +1,44 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { Screen, AppText, Button, Tag } from '../../components';
+import { colors, radius, spacing, typography } from '../../theme';
 import { getPrompt } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
+import {
+  reflexScore,
+  flowWpm,
+  flowScore,
+  smoothnessScore,
+  fluencyScore,
+  formatReflex,
+  scoreTier,
+} from '../../lib/metrics';
 import type { RepAnalysis, RepFeedback } from '../../types/feedback';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Feedback'>;
 
-type State =
-  | { kind: 'loading' }
-  | { kind: 'analysis'; result: RepAnalysis };
+type State = { kind: 'loading' } | { kind: 'analysis'; result: RepAnalysis };
 
 const LOADING_MESSAGES = [
   'Listening back to your rep…',
   'Reading the transcript…',
-  'Checking for hesitation…',
+  'Scoring your reflex…',
 ];
 
+// Disfluencies we always highlight; legitimate words like "like/so" are only
+// highlighted when Claude explicitly flagged them as fillers.
+const DISFLUENCIES = ['um', 'uh', 'uhh', 'umm', 'er', 'erm', 'ah', 'hmm', 'mm', 'mhm'];
+
 export function FeedbackScreen({ route, navigation }: Props) {
-  const { mode, sessionLength, promptIndex, totalPrompts, audioUri } =
+  const { mode, sessionLength, promptIndex, totalPrompts, audioUri, reflexMs, durationMs } =
     route.params;
   const isLast = promptIndex + 1 >= totalPrompts;
   const isSubscribed = useAppStore((s) => s.isSubscribed);
@@ -36,15 +47,14 @@ export function FeedbackScreen({ route, navigation }: Props) {
   const status = useAudioPlayerStatus(player);
 
   const [state, setState] = useState<State>(
-    audioUri ? { kind: 'loading' } : { kind: 'analysis', result: { status: 'error', message: 'no_audio' } }
+    audioUri
+      ? { kind: 'loading' }
+      : { kind: 'analysis', result: { status: 'error', message: 'no_audio' } }
   );
   const [loadingMsg, setLoadingMsg] = useState(LOADING_MESSAGES[0]);
 
-  // Route audio to the speaker for playback (was in record mode during the rep).
   useEffect(() => {
-    setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(
-      () => {}
-    );
+    setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
   }, []);
 
   // Kick off transcription + feedback once, on mount.
@@ -56,11 +66,11 @@ export function FeedbackScreen({ route, navigation }: Props) {
       audioUri,
       mode,
       promptText: getPrompt(mode, promptIndex),
-      userId: null, // Appwrite auth lands in Build step 2
+      userId: useAppStore.getState().userId,
+      subscribed: useAppStore.getState().isSubscribed,
     }).then((result) => setState({ kind: 'analysis', result }));
   }, [audioUri, mode, promptIndex]);
 
-  // Rotate the loading copy so a multi-second wait doesn't feel like dead air.
   useEffect(() => {
     if (state.kind !== 'loading') return;
     let i = 0;
@@ -79,30 +89,27 @@ export function FeedbackScreen({ route, navigation }: Props) {
       player.play();
     }
   };
-
   const playLabel = status.playing
     ? '❚❚  Pause'
     : status.didJustFinish
       ? '↻  Replay'
       : '▶︎  Play your recording';
 
+  const tryAgain = () =>
+    navigation.replace('DrillSession', { mode, sessionLength, promptIndex });
   const goNext = () => {
-    if (isLast) {
-      navigation.replace('SessionSummary', { mode, repsCompleted: totalPrompts });
-    } else {
+    if (isLast) navigation.replace('SessionSummary', { mode, repsCompleted: totalPrompts });
+    else
       navigation.replace('DrillSession', {
         mode,
         sessionLength,
         promptIndex: promptIndex + 1,
       });
-    }
   };
 
   return (
     <Screen scroll>
-      <AppText variant="title">Your rep</AppText>
-
-      {/* Playback — the minimum viable outcome, never blocked on the APIs */}
+      {/* Playback — never blocked on the APIs */}
       {audioUri ? (
         <View style={styles.playback}>
           <Button label={playLabel} variant="secondary" onPress={togglePlay} />
@@ -112,13 +119,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
               : 'Loading audio…'}
           </AppText>
         </View>
-      ) : (
-        <View style={styles.playback}>
-          <AppText variant="body" color={colors.warning}>
-            We couldn't save that recording.
-          </AppText>
-        </View>
-      )}
+      ) : null}
 
       {state.kind === 'loading' ? (
         <View style={styles.loadingCard}>
@@ -130,12 +131,17 @@ export function FeedbackScreen({ route, navigation }: Props) {
       ) : (
         <ResultBody
           result={state.result}
+          reflexMs={reflexMs}
+          durationMs={durationMs}
           isSubscribed={isSubscribed}
           onUpgrade={() => navigation.navigate('Paywall')}
         />
       )}
 
       <View style={styles.footer}>
+        {audioUri ? (
+          <Button label="↻  Try this prompt again" variant="secondary" onPress={tryAgain} />
+        ) : null}
         <Button label={isLast ? 'Finish session' : 'Next prompt'} onPress={goNext} />
       </View>
     </Screen>
@@ -144,10 +150,14 @@ export function FeedbackScreen({ route, navigation }: Props) {
 
 function ResultBody({
   result,
+  reflexMs,
+  durationMs,
   isSubscribed,
   onUpgrade,
 }: {
   result: RepAnalysis;
+  reflexMs: number | null;
+  durationMs: number;
   isSubscribed: boolean;
   onUpgrade: () => void;
 }) {
@@ -156,35 +166,26 @@ function ResultBody({
       <Notice
         tone={colors.warning}
         title="Didn't catch that"
-        body="We couldn't hear speech in that one — want to try the next prompt? It won't count against your streak."
+        body="We couldn't hear speech in that one — give it another go. It won't count against your streak."
       />
     );
   }
-
   if (result.status === 'rep_limit') {
     return (
       <View>
         <Notice
           tone={colors.accent}
           title="That's today's free reps"
-          body="Go unlimited to keep drilling and unlock the full breakdown."
+          body="Go unlimited to keep drilling and unlock your full coaching detail."
         />
         <Button label="See options" onPress={onUpgrade} style={styles.upgradeBtn} />
       </View>
     );
   }
-
   if (result.status === 'error') {
     if (result.message === 'no_audio') {
-      return (
-        <Notice
-          tone={colors.warning}
-          title="Analysis unavailable"
-          body="No recording to analyze."
-        />
-      );
+      return <Notice tone={colors.warning} title="Analysis unavailable" body="No recording to analyze." />;
     }
-    // Surface the real error while we're still wiring the backend (DEV aid).
     return (
       <Notice
         tone={colors.warning}
@@ -194,70 +195,157 @@ function ResultBody({
     );
   }
 
-  // status === 'ok'
   return (
-    <FeedbackCard
+    <Scorecard
       transcript={result.transcript}
       feedback={result.feedback}
+      reflexMs={reflexMs}
+      durationMs={durationMs}
       isSubscribed={isSubscribed}
       onUpgrade={onUpgrade}
     />
   );
 }
 
-function FeedbackCard({
+function Scorecard({
   transcript,
   feedback,
+  reflexMs,
+  durationMs,
   isSubscribed,
   onUpgrade,
 }: {
   transcript: string;
   feedback: RepFeedback | null;
+  reflexMs: number | null;
+  durationMs: number;
   isSubscribed: boolean;
   onUpgrade: () => void;
 }) {
+  // Pure metric computation.
+  const metrics = useMemo(() => {
+    const speakingMs = Math.max(0, durationMs - (reflexMs ?? 0));
+    const wpm = flowWpm(transcript, speakingMs);
+    const dials = {
+      reflex: reflexScore(reflexMs),
+      flow: flowScore(wpm),
+      smoothness: smoothnessScore(feedback),
+    };
+    return { wpm, dials, score: fluencyScore(dials) };
+  }, [transcript, feedback, reflexMs, durationMs]);
+
+  // Side-effect: record best + score history once, and capture the celebration.
+  const recordedRef = useRef(false);
+  const [celebration, setCelebration] = useState<{ isBest: boolean; trend: number | null }>({
+    isBest: false,
+    trend: null,
+  });
+  useEffect(() => {
+    if (recordedRef.current) return;
+    recordedRef.current = true;
+    const store = useAppStore.getState();
+    const prevHistory = store.scoreHistory;
+    const isBest = store.recordReflex(reflexMs);
+    store.recordRep(metrics.score, reflexMs);
+    const avg = prevHistory.length
+      ? prevHistory.reduce((s, n) => s + n, 0) / prevHistory.length
+      : null;
+    const trend = avg != null && metrics.score != null ? Math.round(metrics.score - avg) : null;
+    setCelebration({ isBest, trend });
+  }, [metrics.score, reflexMs]);
+
+  const bestReflexMs = useAppStore((s) => s.bestReflexMs);
+  const fillerSet = useMemo(() => {
+    const flagged = (feedback?.filler_words_used ?? []).map((w) => w.toLowerCase());
+    return new Set([...DISFLUENCIES, ...flagged]);
+  }, [feedback]);
+
   return (
-    <View style={styles.feedbackCard}>
-      {/* Hesitation is the headline — available to all tiers */}
-      {feedback ? (
-        <Row
-          label="Hesitation"
-          value={feedback.hesitation_estimate}
-          valueColor={
-            feedback.hesitation_estimate === 'low'
-              ? colors.success
-              : feedback.hesitation_estimate === 'high'
-                ? colors.record
-                : colors.warning
-          }
+    <View>
+      {celebration.isBest && reflexMs != null ? (
+        <View style={styles.bestBanner}>
+          <AppText variant="label" color={colors.onAccent}>
+            ⚡ New personal best reflex!
+          </AppText>
+        </View>
+      ) : null}
+
+      {/* Hero: Fluency Score */}
+      <View style={styles.hero}>
+        <Tag label="FLUENCY SCORE" />
+        <View style={styles.heroRow}>
+          <Text style={styles.heroScore}>{metrics.score ?? '—'}</Text>
+          <View style={styles.heroSide}>
+            <AppText variant="heading" color={colors.accent}>
+              {scoreTier(metrics.score)}
+            </AppText>
+            {celebration.trend != null ? (
+              <AppText
+                variant="caption"
+                color={celebration.trend >= 0 ? colors.success : colors.warning}
+              >
+                {celebration.trend >= 0 ? `▲ +${celebration.trend}` : `▼ ${celebration.trend}`} vs your avg
+              </AppText>
+            ) : (
+              <AppText variant="caption" color={colors.textFaint}>
+                your first scored rep
+              </AppText>
+            )}
+          </View>
+        </View>
+      </View>
+
+      {/* Three dials */}
+      <View style={styles.dials}>
+        <Dial
+          icon="⚡"
+          label="Reflex"
+          value={formatReflex(reflexMs)}
+          sub={bestReflexMs != null ? `best ${formatReflex(bestReflexMs)}` : 'first'}
+          score={metrics.dials.reflex}
+          color={colors.accent}
         />
-      ) : (
-        <AppText variant="caption" color={colors.textFaint}>
-          Feedback engine didn't respond — transcript only this time.
-        </AppText>
-      )}
+        <Dial
+          icon="🌊"
+          label="Flow"
+          value={metrics.wpm != null ? `${metrics.wpm}` : '—'}
+          sub="wpm"
+          score={metrics.dials.flow}
+          color={colors.success}
+        />
+        <Dial
+          icon="🎯"
+          label="Smoothness"
+          value={feedback ? feedback.hesitation_estimate : '—'}
+          sub={feedback ? `${feedback.filler_word_count} fillers` : 'pending'}
+          score={metrics.dials.smoothness}
+          color={colors.warning}
+        />
+      </View>
 
-      {/* Full breakdown — paid tier (spec Section 8) */}
-      {feedback && isSubscribed && (
-        <>
-          <Row label="Filler words" value={`${feedback.filler_word_count}`} />
-          {feedback.filler_words_used.length > 0 && (
-            <Row label="Used" value={feedback.filler_words_used.join(', ')} />
-          )}
-          <Row
-            label="Completed thought"
-            value={feedback.completed_thought ? 'yes' : 'trailed off'}
-          />
-          <Row label="Relevance" value={feedback.response_relevance} />
-        </>
-      )}
-
+      {/* Encouragement */}
       {feedback?.encouragement_note ? (
-        <AppText variant="body" style={styles.note}>
-          {feedback.encouragement_note}
+        <View style={styles.noteCard}>
+          <AppText variant="body">{feedback.encouragement_note}</AppText>
+        </View>
+      ) : feedback === null ? (
+        <AppText variant="caption" color={colors.textFaint} style={styles.note}>
+          Speed scores are from your audio. The coaching layer (Claude) didn't respond this
+          time — transcript is below.
         </AppText>
       ) : null}
 
+      {/* Transcript with fillers highlighted */}
+      {transcript ? (
+        <View style={styles.transcriptCard}>
+          <AppText variant="caption" color={colors.textFaint}>
+            WHAT YOU SAID
+          </AppText>
+          <HighlightedTranscript transcript={transcript} fillerSet={fillerSet} />
+        </View>
+      ) : null}
+
+      {/* Tighter phrasing — paid */}
       {feedback && isSubscribed && feedback.suggested_alternative_phrasing ? (
         <View style={styles.suggestion}>
           <AppText variant="caption" color={colors.textMuted}>
@@ -265,49 +353,73 @@ function FeedbackCard({
           </AppText>
           <AppText variant="body">{feedback.suggested_alternative_phrasing}</AppText>
         </View>
-      ) : null}
-
-      {feedback && !isSubscribed && (
+      ) : feedback && !isSubscribed && feedback.suggested_alternative_phrasing ? (
         <Button
-          label="Unlock full breakdown"
+          label="🔒  Unlock tighter phrasing"
           variant="ghost"
           onPress={onUpgrade}
           style={styles.upgradeBtn}
         />
-      )}
-
-      {transcript ? (
-        <View style={styles.transcript}>
-          <AppText variant="caption" color={colors.textFaint}>
-            TRANSCRIPT
-          </AppText>
-          <AppText variant="caption" color={colors.textMuted}>
-            {transcript}
-          </AppText>
-        </View>
       ) : null}
     </View>
   );
 }
 
-function Row({
+function Dial({
+  icon,
   label,
   value,
-  valueColor = colors.text,
+  sub,
+  score,
+  color,
 }: {
+  icon: string;
   label: string;
   value: string;
-  valueColor?: string;
+  sub: string;
+  score: number | null;
+  color: string;
 }) {
   return (
-    <View style={styles.row}>
-      <AppText variant="body" color={colors.textMuted}>
-        {label}
+    <View style={styles.dial}>
+      <AppText variant="caption" color={colors.textMuted}>
+        {icon} {label}
       </AppText>
-      <AppText variant="label" color={valueColor}>
+      <AppText variant="title" style={styles.dialValue}>
         {value}
       </AppText>
+      <AppText variant="caption" color={colors.textFaint}>
+        {sub}
+      </AppText>
+      <View style={styles.dialTrack}>
+        <View
+          style={[styles.dialFill, { width: `${score ?? 0}%`, backgroundColor: color }]}
+        />
+      </View>
     </View>
+  );
+}
+
+function HighlightedTranscript({
+  transcript,
+  fillerSet,
+}: {
+  transcript: string;
+  fillerSet: Set<string>;
+}) {
+  const tokens = transcript.split(/(\s+)/); // keep whitespace tokens
+  return (
+    <Text style={[typography.body, { color: colors.text, marginTop: spacing.sm }]}>
+      {tokens.map((tok, i) => {
+        const clean = tok.toLowerCase().replace(/[^a-z']/g, '');
+        const isFiller = clean.length > 0 && fillerSet.has(clean);
+        return (
+          <Text key={i} style={isFiller ? styles.filler : undefined}>
+            {tok}
+          </Text>
+        );
+      })}
+    </Text>
   );
 }
 
@@ -328,9 +440,8 @@ const styles = StyleSheet.create({
   playback: {
     backgroundColor: colors.surfaceAlt,
     borderRadius: radius.md,
-    padding: spacing.lg,
+    padding: spacing.md,
     gap: spacing.sm,
-    marginTop: spacing.lg,
   },
   loadingCard: {
     backgroundColor: colors.surface,
@@ -342,26 +453,81 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
   },
-  loadingMsg: {
+  loadingMsg: { marginTop: spacing.xs },
+
+  bestBanner: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    marginTop: spacing.md,
+  },
+  hero: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+  },
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
     marginTop: spacing.xs,
   },
-  feedbackCard: {
+  heroScore: {
+    fontSize: 64,
+    fontWeight: '800',
+    color: colors.text,
+    letterSpacing: -1,
+  },
+  heroSide: { flex: 1, gap: spacing.xs },
+
+  dials: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  dial: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  dialValue: { marginVertical: spacing.xs },
+  dialTrack: {
+    height: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceAlt,
+    overflow: 'hidden',
+    marginTop: spacing.xs,
+  },
+  dialFill: { height: '100%', borderRadius: radius.pill },
+
+  noteCard: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.md,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+  },
+  note: { marginTop: spacing.md },
+  transcriptCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
     marginTop: spacing.md,
-    gap: spacing.xs,
   },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-  },
-  note: {
-    marginTop: spacing.sm,
+  filler: {
+    color: colors.record,
+    backgroundColor: 'rgba(219,79,87,0.12)',
+    fontWeight: '700',
   },
   suggestion: {
     marginTop: spacing.md,
@@ -370,13 +536,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.xs,
   },
-  transcript: {
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    gap: spacing.xs,
-  },
+  upgradeBtn: { marginTop: spacing.md },
+
   notice: {
     marginTop: spacing.md,
     borderWidth: 1,
@@ -384,13 +545,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.sm,
   },
-  noticeBody: {
-    marginTop: spacing.xs,
-  },
-  upgradeBtn: {
-    marginTop: spacing.md,
-  },
-  footer: {
-    marginTop: spacing.xl,
-  },
+  noticeBody: { marginTop: spacing.xs },
+
+  footer: { marginTop: spacing.xl, gap: spacing.sm },
 });

@@ -3,17 +3,18 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { colors } from '../theme';
 import {
   WelcomeScreen,
-  MicPermissionScreen,
-  DemoRepScreen,
-  SignupScreen,
+  EnableMicScreen,
+  FirstScenarioScreen,
+  ResultScreen,
+  FocusScreen,
   TrackSelectionScreen,
-  BaselineDiagnosticScreen,
 } from '../screens';
 import type { OnboardingStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<OnboardingStackParamList>();
 
-// First-run flow: demo rep BEFORE signup, track selection AFTER (Section 5d).
+// Mockup flow: Welcome → Enable mic → First scenario → Result → Focus →
+// Track ("which sounds more like you") → main app.
 export function OnboardingNavigator() {
   return (
     <Stack.Navigator
@@ -23,14 +24,11 @@ export function OnboardingNavigator() {
       }}
     >
       <Stack.Screen name="Welcome" component={WelcomeScreen} />
-      <Stack.Screen name="MicPermission" component={MicPermissionScreen} />
-      <Stack.Screen name="DemoRep" component={DemoRepScreen} />
-      <Stack.Screen name="Signup" component={SignupScreen} />
+      <Stack.Screen name="EnableMic" component={EnableMicScreen} />
+      <Stack.Screen name="FirstScenario" component={FirstScenarioScreen} />
+      <Stack.Screen name="Result" component={ResultScreen} />
+      <Stack.Screen name="Focus" component={FocusScreen} />
       <Stack.Screen name="TrackSelection" component={TrackSelectionScreen} />
-      <Stack.Screen
-        name="BaselineDiagnostic"
-        component={BaselineDiagnosticScreen}
-      />
     </Stack.Navigator>
   );
 }

@@ -37,7 +37,7 @@ export function LiveConversationPrepScreen(_props: Props) {
               onPress={() => setSelected(s)}
               style={[styles.chip, active && styles.chipActive]}
             >
-              <AppText variant="label" color={active ? '#0E1116' : colors.text}>
+              <AppText variant="label" color={active ? colors.onAccent : colors.text}>
                 {s}
               </AppText>
             </Pressable>

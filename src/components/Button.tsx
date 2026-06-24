@@ -36,7 +36,7 @@ export function Button({
     >
       <AppText
         variant="label"
-        color={variant === 'primary' ? '#0E1116' : colors.text}
+        color={variant === 'primary' ? colors.onAccent : colors.text}
         style={typography.label}
       >
         {label}

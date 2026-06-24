@@ -1,29 +1,34 @@
-// Design tokens for the Speech Retrieval Trainer.
-// Calm, focused palette — this is a "reflex gym," not a noisy game.
+// Design tokens — light theme with an indigo/purple accent, matching the
+// onboarding mockup. Calm and clean: white surfaces, soft lavender cards,
+// thin light borders.
 
 export const colors = {
-  background: '#0E1116',
-  surface: '#181D25',
-  surfaceAlt: '#202733',
-  border: '#2A323F',
+  background: '#FFFFFF',
+  surface: '#F5F4FB', // soft lavender-gray card
+  surfaceAlt: '#ECEBF6', // slightly deeper
+  border: '#E7E5F1',
+  borderStrong: '#D9D6EA',
 
-  text: '#F2F5F9',
-  textMuted: '#94A1B2',
-  textFaint: '#5C6677',
+  text: '#231F47', // deep indigo ink (primary)
+  textMuted: '#5C5878', // secondary
+  textFaint: '#9A97AD', // tertiary
 
-  // Primary accent — used for active actions / "go" states.
-  accent: '#5B8DEF',
-  accentSoft: '#1E2A44',
+  // Primary accent — actions / "go" states.
+  accent: '#534AB7',
+  accentSoft: '#EEEDFE',
+  onAccent: '#FFFFFF', // text/icons on an accent fill
 
-  // Recording / live pressure.
-  record: '#EF5B6E',
+  // Recording / live pressure + flagged fillers.
+  record: '#DB4F57',
 
-  success: '#3FB87B',
-  warning: '#E0A33C',
+  success: '#0F6E56',
+  successSoft: '#E1F5EE',
+  warning: '#BA7517',
+  warningSoft: '#FAEEDA',
 
   // Locked / "coming soon" surfaces.
-  locked: '#2A313C',
-  lockedText: '#6B7686',
+  locked: '#F1F0F7',
+  lockedText: '#9A97AD',
 } as const;
 
 export const spacing = {
@@ -43,10 +48,10 @@ export const radius = {
 } as const;
 
 export const typography = {
-  display: { fontSize: 34, fontWeight: '700' as const, letterSpacing: -0.5 },
-  title: { fontSize: 24, fontWeight: '700' as const },
-  heading: { fontSize: 19, fontWeight: '600' as const },
-  body: { fontSize: 16, fontWeight: '400' as const },
+  display: { fontSize: 32, fontWeight: '700' as const, letterSpacing: -0.5 },
+  title: { fontSize: 23, fontWeight: '700' as const },
+  heading: { fontSize: 18, fontWeight: '600' as const },
+  body: { fontSize: 15, fontWeight: '400' as const },
   label: { fontSize: 14, fontWeight: '600' as const },
-  caption: { fontSize: 13, fontWeight: '400' as const },
+  caption: { fontSize: 12, fontWeight: '400' as const },
 } as const;

@@ -7,7 +7,8 @@ interface AnalyzeArgs {
   audioUri: string;
   mode: DrillMode;
   promptText: string;
-  userId?: string | null; // wired to Appwrite auth in Build step 2
+  userId?: string | null; // anonymous session id (lets the backend cap apply)
+  subscribed?: boolean; // paid users skip the daily cap
 }
 
 // Read a local file:// recording into base64 via React Native's native XHR +
@@ -46,6 +47,7 @@ export async function analyzeRep({
   mode,
   promptText,
   userId = null,
+  subscribed = false,
 }: AnalyzeArgs): Promise<RepAnalysis> {
   if (!isAppwriteConfigured) {
     return {
@@ -66,6 +68,7 @@ export async function analyzeRep({
         mode,
         promptText,
         userId,
+        subscribed,
       }),
       false // sync — we want the result back in this call
     );

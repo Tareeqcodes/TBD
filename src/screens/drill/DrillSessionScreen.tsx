@@ -1,7 +1,7 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button } from '../../components';
+import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing } from '../../theme';
 import { SILENCE_DBFS } from '../../audio/config';
 import {
@@ -10,7 +10,7 @@ import {
   PROMPTS_PER_SESSION,
 } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
-import { useDrillSession } from '../../hooks/useDrillSession';
+import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DrillSession'>;
@@ -35,14 +35,21 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   const promptText = getPrompt(mode, promptIndex);
   const maxRecordingSeconds = MAX_RECORDING_SECONDS[mode];
 
+  // Reset the per-session score/reflex buffer at the start of a session.
+  useEffect(() => {
+    if (promptIndex === 0) useAppStore.getState().startSession();
+  }, [promptIndex]);
+
   const onComplete = useCallback(
-    (uri: string | null) => {
+    (uri: string | null, meta: RepMeta) => {
       navigation.replace('Feedback', {
         mode,
         sessionLength,
         promptIndex,
         totalPrompts: total,
         audioUri: uri,
+        reflexMs: meta.reflexMs,
+        durationMs: meta.durationMs,
       });
     },
     [navigation, mode, sessionLength, promptIndex, total]
@@ -99,9 +106,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      <AppText variant="caption" color={colors.textMuted}>
-        {`PROMPT ${promptIndex + 1} OF ${total}`}
-      </AppText>
+      <Tag label={`PROMPT ${promptIndex + 1} OF ${total}`} />
 
       <View style={styles.promptArea}>
         <AppText variant="title" center>

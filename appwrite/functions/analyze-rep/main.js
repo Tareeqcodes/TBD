@@ -22,17 +22,21 @@ export default async ({ req, res, log, error }) => {
     return res.json({ status: 'error', message: 'Invalid request body.' });
   }
 
-  const { audioBase64, mimeType, mode, promptText, userId } = body;
+  const { audioBase64, mimeType, mode, promptText, userId, subscribed } = body;
   if (!audioBase64) {
     return res.json({ status: 'error', message: 'Missing audio.' });
   }
 
-  // --- Optional server-side rep cap (authoritative; client cap is bypassable) ---
-  try {
-    const capped = await checkRepCap(req, userId, log);
-    if (capped) return res.json({ status: 'rep_limit' });
-  } catch (e) {
-    log(`Rep-cap check skipped: ${e.message}`);
+  // --- Server-side rep cap (authoritative; the client cap is bypassable) ---
+  // Counts at entry, before any paid Whisper/Claude call, so the cap actually
+  // bounds API spend. Paid users are exempt.
+  if (!subscribed) {
+    try {
+      const capped = await checkRepCap(req, userId, log);
+      if (capped) return res.json({ status: 'rep_limit' });
+    } catch (e) {
+      log(`Rep-cap check skipped: ${e.message}`);
+    }
   }
 
   const audioBuffer = Buffer.from(audioBase64, 'base64');
@@ -110,7 +114,8 @@ async function gradeRep({ transcript, mode, promptText }) {
 }
 
 // Returns true when the user is over the free daily cap. No-ops unless the
-// usage DB/collection envs are set AND a userId was provided (auth = step 2).
+// usage DB/collection envs are set AND a userId is provided (anonymous session).
+// The dynamic API key needs databases.read + databases.write scopes.
 async function checkRepCap(req, userId, log) {
   const dbId = process.env.USAGE_DATABASE_ID;
   const colId = process.env.USAGE_COLLECTION_ID;

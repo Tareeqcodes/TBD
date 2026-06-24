@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../../components';
-import { colors, spacing } from '../../theme';
+import { colors, radius, spacing } from '../../theme';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'Welcome'>;
@@ -11,24 +11,29 @@ export function WelcomeScreen({ navigation }: Props) {
   return (
     <Screen>
       <View style={styles.body}>
-        <AppText variant="caption" color={colors.accent}>
-          SPEECH-REFLEX GYM
-        </AppText>
+        {/* Segmented progress bar (mockup) */}
+        <View style={styles.segments}>
+          <View style={[styles.seg, styles.segActive]} />
+          <View style={styles.seg} />
+          <View style={styles.seg} />
+        </View>
+
         <AppText variant="display" style={styles.headline}>
-          You already know the words.
+          Practice{'\n'}speaking English,{'\n'}out loud.
         </AppText>
-        <AppText variant="title" color={colors.textMuted}>
-          Train your mouth to keep up with your brain.
+        <AppText variant="body" color={colors.textMuted} style={styles.sub}>
+          Real scenarios. A short timer. You speak, and we tell you how well you
+          got the message across.
         </AppText>
       </View>
 
       <View style={styles.footer}>
         <Button
-          label="Try one rep — no account needed"
-          onPress={() => navigation.navigate('MicPermission')}
+          label="🎙  Try one — free"
+          onPress={() => navigation.navigate('EnableMic')}
         />
         <AppText variant="caption" color={colors.textFaint} center style={styles.fine}>
-          One free Speed Round to feel the loop.
+          No account needed yet.
         </AppText>
       </View>
     </Screen>
@@ -39,15 +44,33 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
     justifyContent: 'center',
-    gap: spacing.md,
+  },
+  segments: {
+    flexDirection: 'row',
+    gap: spacing.xs + 1,
+    marginBottom: spacing.lg,
+  },
+  seg: {
+    width: 14,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+  },
+  segActive: {
+    width: 34,
+    backgroundColor: colors.accent,
   },
   headline: {
-    marginTop: spacing.sm,
+    lineHeight: 38,
+    marginBottom: spacing.md,
+  },
+  sub: {
+    lineHeight: 24,
   },
   footer: {
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   fine: {
-    marginTop: spacing.xs,
+    marginTop: spacing.sm,
   },
 });

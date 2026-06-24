@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Card, Button } from '../../components';
+import { Screen, AppText, Card, Button, Tag } from '../../components';
 import { colors, radius, spacing } from '../../theme';
 import { useAppStore } from '../../store/useAppStore';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
@@ -21,11 +21,11 @@ export function HomeScreen({ navigation }: Props) {
   return (
     <Screen scroll>
       <View style={styles.header}>
-        <View>
-          <AppText variant="caption" color={colors.textMuted}>
-            TODAY
+        <View style={styles.headerText}>
+          <Tag label="TODAY" />
+          <AppText variant="title" style={styles.headerTitle}>
+            Your daily ritual
           </AppText>
-          <AppText variant="title">Your daily ritual</AppText>
         </View>
         <View style={styles.streakChip}>
           <AppText variant="heading" color={colors.warning}>
@@ -83,6 +83,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: spacing.xl,
+  },
+  headerText: {
+    gap: spacing.sm,
+  },
+  headerTitle: {
+    marginTop: spacing.xs,
   },
   streakChip: {
     backgroundColor: colors.surface,

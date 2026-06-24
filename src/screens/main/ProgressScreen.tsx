@@ -1,13 +1,37 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Screen, AppText } from '../../components';
 import { colors, radius, spacing } from '../../theme';
 import { useAppStore } from '../../store/useAppStore';
 
-// Screen 7. Streak heatmap + historical counts land with the streak logic
-// (Build step 7). Shell shows the layout with placeholder cells.
+const WEEKS = 5;
+const DAYS = WEEKS * 7;
+
+function lastNDays(n: number): string[] {
+  const out: string[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+// Streak stats + a real practice heatmap built from the persisted activeDays.
 export function ProgressScreen() {
   const streak = useAppStore((s) => s.streak);
+  const activeDays = useAppStore((s) => s.activeDays);
+
+  const { days, activeSet, today, practiced } = useMemo(() => {
+    const set = new Set(activeDays);
+    const d = lastNDays(DAYS);
+    return {
+      days: d,
+      activeSet: set,
+      today: new Date().toISOString().slice(0, 10),
+      practiced: d.filter((x) => set.has(x)).length,
+    };
+  }, [activeDays]);
 
   return (
     <Screen scroll>
@@ -19,15 +43,28 @@ export function ProgressScreen() {
       </View>
 
       <AppText variant="label" color={colors.textMuted} style={styles.sectionLabel}>
-        LAST 5 WEEKS
+        LAST {WEEKS} WEEKS
       </AppText>
       <View style={styles.heatmap}>
-        {Array.from({ length: 35 }).map((_, i) => (
-          <View key={i} style={styles.cell} />
-        ))}
+        {days.map((date) => {
+          const active = activeSet.has(date);
+          const isToday = date === today;
+          return (
+            <View
+              key={date}
+              style={[
+                styles.cell,
+                active ? styles.cellActive : styles.cellEmpty,
+                isToday && styles.cellToday,
+              ]}
+            />
+          );
+        })}
       </View>
       <AppText variant="caption" color={colors.textFaint} style={styles.note}>
-        Heatmap fills in once you start logging reps.
+        {practiced > 0
+          ? `Practiced ${practiced} of the last ${DAYS} days. Keep the chain going.`
+          : 'Finish a session to light up today.'}
       </AppText>
     </Screen>
   );
@@ -54,7 +91,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.surface,
     borderRadius: radius.md,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     padding: spacing.lg,
   },
@@ -65,13 +102,22 @@ const styles = StyleSheet.create({
   heatmap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: 6,
   },
   cell: {
-    width: 40,
-    height: 40,
+    width: 34,
+    height: 34,
     borderRadius: radius.sm,
+  },
+  cellEmpty: {
     backgroundColor: colors.surfaceAlt,
+  },
+  cellActive: {
+    backgroundColor: colors.accent,
+  },
+  cellToday: {
+    borderWidth: 2,
+    borderColor: colors.accent,
   },
   note: {
     marginTop: spacing.md,
