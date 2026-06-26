@@ -116,6 +116,9 @@ interface AppState {
   ttsEnabled: boolean;
   dailyReminderTime: string | null;
 
+  // Claude-generated morning warm-up prompts, cached per day.
+  dailyPrompts: { date: string; prompts: string[] } | null;
+
   // Progress (persisted + cloud-synced)
   streak: StreakState;
   bestReflexMs: number | null;
@@ -162,6 +165,7 @@ interface AppState {
   setCountdownSeconds: (seconds: number) => void;
   toggleTts: () => void;
   setDailyReminderTime: (time: string | null) => void;
+  setDailyPrompts: (date: string, prompts: string[]) => void;
   setDemoRep: (rep: Rep | null) => void;
 
   /** Reset per-session state at the start of a drill session. */
@@ -202,6 +206,7 @@ export const useAppStore = create<AppState>()(
       countdownSeconds: 3,
       ttsEnabled: false,
       dailyReminderTime: null,
+      dailyPrompts: null,
 
       streak: initialStreak,
       bestReflexMs: null,
@@ -253,6 +258,7 @@ export const useAppStore = create<AppState>()(
         set({ countdownSeconds: Math.min(5, Math.max(2, seconds)) }),
       toggleTts: () => set((s) => ({ ttsEnabled: !s.ttsEnabled })),
       setDailyReminderTime: (time) => set({ dailyReminderTime: time }),
+      setDailyPrompts: (date, prompts) => set({ dailyPrompts: { date, prompts } }),
       setDemoRep: (rep) => set({ demoRep: rep }),
 
       startSession: () =>
@@ -418,6 +424,7 @@ export const useAppStore = create<AppState>()(
         countdownSeconds: s.countdownSeconds,
         ttsEnabled: s.ttsEnabled,
         dailyReminderTime: s.dailyReminderTime,
+        dailyPrompts: s.dailyPrompts,
         streak: s.streak,
         bestReflexMs: s.bestReflexMs,
         scoreHistory: s.scoreHistory,

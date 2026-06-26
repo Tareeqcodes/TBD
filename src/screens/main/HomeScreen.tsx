@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -8,6 +8,7 @@ import { colors, radius, spacing } from '../../theme';
 import { levelFromXp, xpIntoLevel, XP } from '../../lib/gamification';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
+import { ensureDailyPrompts } from '../../services/dailyPrompts';
 import { UNLOCK_ALL } from '../../config/features';
 import type { PromptCategory } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
@@ -33,6 +34,11 @@ export function HomeScreen({ navigation }: Props) {
 
   const repLog = useAppStore((s) => s.repLog);
   const weak = useMemo(() => weakCategory(repLog), [repLog]);
+
+  // Fetch today's Claude-generated morning prompts in the background.
+  useEffect(() => {
+    ensureDailyPrompts();
+  }, []);
 
   const level = levelFromXp(xp);
   const intoLevel = xpIntoLevel(xp);

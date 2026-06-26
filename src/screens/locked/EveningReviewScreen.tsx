@@ -1,18 +1,31 @@
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText } from '../../components';
+import { Screen, AppText, Button } from '../../components';
 import { colors, radius, spacing } from '../../theme';
+import { fetchCurveballs } from '../../services/dailyPrompts';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EveningReview'>;
 
-// Section 5c. Real-time AI roleplay (full-duplex audio, fast turn-taking) is a
-// heavy lift, explicitly out of scope until the core loop is validated. Entry
-// point built; functionality is "Coming Soon".
-export function EveningReviewScreen(_props: Props) {
+// Reactive "curveball" practice: Claude throws conversational challenges and you
+// respond fast out loud, then get naturalness feedback (reuses the drill loop).
+export function EveningReviewScreen({ navigation }: Props) {
+  const [loading, setLoading] = useState(false);
+
+  const start = async () => {
+    setLoading(true);
+    const curveballs = await fetchCurveballs(5);
+    setLoading(false);
+    navigation.replace('DrillSession', {
+      mode: 'speed_round',
+      sessionLength: 'standard',
+      customPrompts: curveballs,
+    });
+  };
+
   return (
-    <Screen center>
+    <Screen>
       <View style={styles.body}>
         <AppText variant="display" center>
           🌙
@@ -20,15 +33,28 @@ export function EveningReviewScreen(_props: Props) {
         <AppText variant="title" center>
           Evening Review
         </AppText>
-        <AppText variant="body" color={colors.textMuted} center>
-          An AI partner that talks fast, switches topics, and lets you practice
-          interrupting and smoothly changing the subject.
+        <AppText variant="body" color={colors.textMuted} center style={styles.sub}>
+          Someone throws you a curveball — a disagreement, a topic change, a tricky
+          question — and you respond on the spot. Trains thinking on your feet and
+          keeping it natural under pressure.
         </AppText>
-        <View style={styles.badge}>
-          <AppText variant="label" color={colors.lockedText}>
-            🔒 Coming soon
+        <View style={styles.example}>
+          <AppText variant="caption" color={colors.textMuted}>
+            FOR EXAMPLE
+          </AppText>
+          <AppText variant="body" style={styles.exampleText}>
+            "Your boss says: 'I don't think you're ready for this.' — respond."
           </AppText>
         </View>
+      </View>
+
+      <View style={styles.footer}>
+        <Button
+          label={loading ? 'Lining them up…' : '▶  Start practice'}
+          onPress={start}
+          disabled={loading}
+        />
+        {loading ? <ActivityIndicator color={colors.accent} style={styles.spinner} /> : null}
       </View>
     </Screen>
   );
@@ -38,14 +64,30 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
     justifyContent: 'center',
-    alignItems: 'center',
     gap: spacing.md,
   },
-  badge: {
+  sub: {
+    maxWidth: 320,
+    alignSelf: 'center',
+    lineHeight: 22,
+  },
+  example: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.lg,
     marginTop: spacing.md,
-    backgroundColor: colors.locked,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  exampleText: {
+    lineHeight: 22,
+  },
+  footer: {
+    alignSelf: 'stretch',
+    gap: spacing.sm,
+  },
+  spinner: {
+    marginTop: spacing.sm,
   },
 });

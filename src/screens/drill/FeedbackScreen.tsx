@@ -8,12 +8,6 @@ import {
 } from 'expo-audio';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing, typography } from '../../theme';
-import {
-  getPrompt,
-  getPromptCategory,
-  getCategoryPrompt,
-  type PromptCategory,
-} from '../../constants/prompts';
 import { useAppStore, type RepOutcome } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import {
@@ -109,8 +103,20 @@ const LOADING_MESSAGES = [
 const DISFLUENCIES = ['um', 'uh', 'uhh', 'umm', 'er', 'erm', 'ah', 'hmm', 'mm', 'mhm'];
 
 export function FeedbackScreen({ route, navigation }: Props) {
-  const { mode, sessionLength, promptIndex, totalPrompts, audioUri, reflexMs, durationMs, coachCategory } =
-    route.params;
+  const {
+    mode,
+    sessionLength,
+    promptIndex,
+    totalPrompts,
+    promptText,
+    category,
+    audioUri,
+    reflexMs,
+    durationMs,
+    coachCategory,
+    ritual,
+    customPrompts,
+  } = route.params;
   const isLast = promptIndex + 1 >= totalPrompts;
   const isSubscribed = useAppStore((s) => s.isSubscribed);
 
@@ -136,9 +142,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
     analyzeRep({
       audioUri,
       mode,
-      promptText: coachCategory
-        ? getCategoryPrompt(mode, coachCategory, promptIndex)
-        : getPrompt(mode, promptIndex),
+      promptText,
       userId: useAppStore.getState().userId,
       subscribed: entitled(useAppStore.getState().isSubscribed, 'unlimited_reps'),
     }).then((result) => setState({ kind: 'analysis', result }));
@@ -169,13 +173,22 @@ export function FeedbackScreen({ route, navigation }: Props) {
       : '▶︎  Play your recording';
 
   const tryAgain = () =>
-    navigation.replace('DrillSession', { mode, sessionLength, promptIndex, coachCategory });
+    navigation.replace('DrillSession', {
+      mode,
+      sessionLength,
+      promptIndex,
+      coachCategory,
+      ritual,
+      customPrompts,
+    });
   const goNext = () => {
     if (isLast) navigation.replace('SessionSummary', { mode, repsCompleted: totalPrompts });
     else
       navigation.replace('DrillSession', {
         mode,
         coachCategory,
+        ritual,
+        customPrompts,
         sessionLength,
         promptIndex: promptIndex + 1,
       });
@@ -207,7 +220,8 @@ export function FeedbackScreen({ route, navigation }: Props) {
           result={state.result}
           mode={mode}
           promptIndex={promptIndex}
-          coachCategory={coachCategory}
+          promptText={promptText}
+          category={category}
           audioUri={audioUri}
           reflexMs={reflexMs}
           durationMs={durationMs}
@@ -230,7 +244,8 @@ function ResultBody({
   result,
   mode,
   promptIndex,
-  coachCategory,
+  promptText,
+  category,
   audioUri,
   reflexMs,
   durationMs,
@@ -240,7 +255,8 @@ function ResultBody({
   result: RepAnalysis;
   mode: DrillMode;
   promptIndex: number;
-  coachCategory?: PromptCategory;
+  promptText: string;
+  category: string;
   audioUri: string | null;
   reflexMs: number | null;
   durationMs: number;
@@ -287,7 +303,8 @@ function ResultBody({
       feedback={result.feedback}
       mode={mode}
       promptIndex={promptIndex}
-      coachCategory={coachCategory}
+      promptText={promptText}
+      category={category}
       audioUri={audioUri}
       reflexMs={reflexMs}
       durationMs={durationMs}
@@ -302,7 +319,8 @@ function Scorecard({
   feedback,
   mode,
   promptIndex,
-  coachCategory,
+  promptText,
+  category,
   audioUri,
   reflexMs,
   durationMs,
@@ -313,7 +331,8 @@ function Scorecard({
   feedback: RepFeedback | null;
   mode: DrillMode;
   promptIndex: number;
-  coachCategory?: PromptCategory;
+  promptText: string;
+  category: string;
   audioUri: string | null;
   reflexMs: number | null;
   durationMs: number;
@@ -331,12 +350,6 @@ function Scorecard({
     };
     return { wpm, dials, score: fluencyScore(dials) };
   }, [transcript, feedback, reflexMs, durationMs]);
-
-  // Side-effect: process the rep once (XP, combo, bests, badges) + capture trend.
-  const promptCategory = coachCategory ?? getPromptCategory(mode, promptIndex);
-  const resolvedPrompt = coachCategory
-    ? getCategoryPrompt(mode, coachCategory, promptIndex)
-    : getPrompt(mode, promptIndex);
 
   const recordedRef = useRef(false);
   const [outcome, setOutcome] = useState<RepOutcome | null>(null);
@@ -356,8 +369,8 @@ function Scorecard({
       naturalness: feedback?.naturalness_rating ?? null,
       naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
       mode,
-      category: promptCategory,
-      promptText: resolvedPrompt,
+      category,
+      promptText,
       audioUri,
     });
     setOutcome(result);
@@ -503,7 +516,7 @@ function Scorecard({
             shareChallenge({
               mode,
               promptIndex,
-              promptText: resolvedPrompt,
+              promptText,
               score: metrics.score,
             })
           }

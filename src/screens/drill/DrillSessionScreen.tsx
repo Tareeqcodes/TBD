@@ -6,6 +6,7 @@ import { colors, radius, spacing } from '../../theme';
 import { SILENCE_DBFS } from '../../audio/config';
 import {
   getPrompt,
+  getPromptCategory,
   getCategoryPrompt,
   CATEGORY_LABELS,
   MAX_RECORDING_SECONDS,
@@ -30,13 +31,34 @@ function meterLevel(metering: number | undefined): number {
 }
 
 export function DrillSessionScreen({ route, navigation }: Props) {
-  const { mode, sessionLength, promptIndex = 0, coachCategory } = route.params;
+  const { mode, sessionLength, promptIndex = 0, coachCategory, ritual, customPrompts } =
+    route.params;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
+  const dailyPrompts = useAppStore((s) => s.dailyPrompts);
 
-  const total = PROMPTS_PER_SESSION[sessionLength];
-  const promptText = coachCategory
-    ? getCategoryPrompt(mode, coachCategory, promptIndex)
-    : getPrompt(mode, promptIndex);
+  // Prompt source priority: explicit custom list (rehearse / evening review) >
+  // coaching category > today's generated morning prompts (ritual) > seed pool.
+  const ritualPrompts =
+    ritual && dailyPrompts && dailyPrompts.date === new Date().toISOString().slice(0, 10)
+      ? dailyPrompts.prompts
+      : null;
+  const customList = customPrompts && customPrompts.length > 0 ? customPrompts : null;
+
+  const total = customList ? customList.length : PROMPTS_PER_SESSION[sessionLength];
+  const promptText = customList
+    ? customList[promptIndex % customList.length]
+    : coachCategory
+      ? getCategoryPrompt(mode, coachCategory, promptIndex)
+      : ritualPrompts
+        ? ritualPrompts[promptIndex % ritualPrompts.length]
+        : getPrompt(mode, promptIndex);
+  const promptCategory: string = customList
+    ? 'unknown'
+    : coachCategory
+      ? coachCategory
+      : ritualPrompts
+        ? 'unknown'
+        : getPromptCategory(mode, promptIndex);
   const maxRecordingSeconds = MAX_RECORDING_SECONDS[mode];
 
   // Reset the per-session score/reflex buffer at the start of a session.
@@ -51,13 +73,17 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         sessionLength,
         promptIndex,
         totalPrompts: total,
+        promptText,
+        category: promptCategory,
         audioUri: uri,
         reflexMs: meta.reflexMs,
         durationMs: meta.durationMs,
         coachCategory,
+        ritual,
+        customPrompts,
       });
     },
-    [navigation, mode, sessionLength, promptIndex, total, coachCategory]
+    [navigation, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, ritual, customPrompts]
   );
 
   const { phase, countdownValue, elapsedMs, metering, stop } = useDrillSession({

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { Screen, AppText, Button, Tag } from '../../components';
+import { colors, radius, spacing, typography } from '../../theme';
+import { fetchCheatsheet, type Cheatsheet } from '../../services/cheatsheet';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LiveConversationPrep'>;
@@ -15,26 +16,50 @@ const SCENARIOS = [
   'Networking event',
 ];
 
-// Section 5b. Build the scenario picker UI now; cheat-sheet AI generation is a
-// v2 "Coming Soon" so the daily-ritual IA needs no rework later.
-export function LiveConversationPrepScreen(_props: Props) {
+export function LiveConversationPrepScreen({ navigation }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [custom, setCustom] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [sheet, setSheet] = useState<Cheatsheet | null>(null);
+
+  const scenario = (custom.trim() || selected || '').trim();
+
+  const build = async () => {
+    if (!scenario) return;
+    setLoading(true);
+    setSheet(null);
+    const result = await fetchCheatsheet(scenario);
+    setSheet(result);
+    setLoading(false);
+  };
+
+  const rehearse = () => {
+    if (!sheet) return;
+    const prompts = [...sheet.starters, ...sheet.followups].slice(0, 6);
+    navigation.navigate('DrillSession', {
+      mode: 'speed_round',
+      sessionLength: 'standard',
+      customPrompts: prompts,
+    });
+  };
 
   return (
     <Screen scroll>
       <AppText variant="title">Live Conversation Prep</AppText>
-      <AppText variant="body" color={colors.textMuted}>
-        Pick what you're walking into. We'll generate custom conversation
-        starters and follow-ups.
+      <AppText variant="body" color={colors.textMuted} style={styles.intro}>
+        Pick what you're walking into and get a natural cheat sheet — then rehearse it out loud.
       </AppText>
 
       <View style={styles.list}>
         {SCENARIOS.map((s) => {
-          const active = selected === s;
+          const active = selected === s && !custom.trim();
           return (
             <Pressable
               key={s}
-              onPress={() => setSelected(s)}
+              onPress={() => {
+                setSelected(s);
+                setCustom('');
+              }}
               style={[styles.chip, active && styles.chipActive]}
             >
               <AppText variant="label" color={active ? colors.onAccent : colors.text}>
@@ -45,21 +70,61 @@ export function LiveConversationPrepScreen(_props: Props) {
         })}
       </View>
 
-      <View style={styles.comingSoon}>
-        <AppText variant="heading" color={colors.lockedText} center>
-          🔒 Cheat sheets are coming soon
-        </AppText>
-        <AppText variant="caption" color={colors.textFaint} center>
-          {selected
-            ? `We'll tailor 5 starters + 5 follow-ups for "${selected}".`
-            : 'Generation unlocks in a future update.'}
-        </AppText>
-      </View>
+      <TextInput
+        value={custom}
+        onChangeText={(t) => {
+          setCustom(t);
+          if (t.trim()) setSelected(null);
+        }}
+        placeholder="…or describe your own situation"
+        placeholderTextColor={colors.textFaint}
+        style={styles.input}
+      />
+
+      <Button
+        label={loading ? 'Building…' : '✨  Build my cheat sheet'}
+        onPress={build}
+        disabled={!scenario || loading}
+        style={styles.buildBtn}
+      />
+
+      {loading ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      ) : null}
+
+      {sheet ? (
+        <View>
+          <Section title="CONVERSATION STARTERS" items={sheet.starters} />
+          <Section title="FOLLOW-UP QUESTIONS" items={sheet.followups} />
+          <Section title="HANDY PHRASES" items={sheet.phrases} />
+          <Button label="🎤  Rehearse these out loud" onPress={rehearse} style={styles.rehearseBtn} />
+          <AppText variant="caption" color={colors.textFaint} center style={styles.rehearseNote}>
+            Practice saying them and get naturalness feedback.
+          </AppText>
+        </View>
+      ) : null}
     </Screen>
   );
 }
 
+function Section({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <View style={styles.section}>
+      <Tag label={title} color={colors.text} />
+      {items.map((it, i) => (
+        <View key={i} style={styles.item}>
+          <AppText variant="body">{it}</AppText>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  intro: { marginTop: spacing.xs },
   list: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -78,11 +143,30 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
     borderColor: colors.accent,
   },
-  comingSoon: {
-    marginTop: spacing.xxl,
-    backgroundColor: colors.locked,
-    borderRadius: radius.lg,
-    padding: spacing.xl,
+  input: {
+    ...typography.body,
+    color: colors.text,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    marginTop: spacing.md,
+  },
+  buildBtn: { marginTop: spacing.md },
+  loading: { marginTop: spacing.lg, alignItems: 'center' },
+  section: {
+    marginTop: spacing.lg,
     gap: spacing.sm,
   },
+  item: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.md,
+  },
+  rehearseBtn: { marginTop: spacing.xl },
+  rehearseNote: { marginTop: spacing.sm },
 });

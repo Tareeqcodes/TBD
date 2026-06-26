@@ -40,12 +40,18 @@ export type RootStackParamList = {
     promptIndex?: number;
     // adaptive coaching: lock this session to a weak category (Phase 3.2)
     coachCategory?: PromptCategory;
+    // explicit prompt list (Live Conversation Prep rehearse / Evening Review)
+    customPrompts?: string[];
   };
   Feedback: {
     mode: DrillMode;
     sessionLength: SessionLength;
     promptIndex: number;
     totalPrompts: number;
+    // the exact prompt text shown for this rep (handles daily/coaching prompts)
+    promptText: string;
+    // resolved category for this rep ('unknown' for AI-generated morning prompts)
+    category: string;
     // local file URI of the rep's recording (null if recording failed)
     audioUri: string | null;
     // time-to-first-word in ms (null if no speech detected)
@@ -54,6 +60,10 @@ export type RootStackParamList = {
     durationMs: number;
     // adaptive coaching category in play, if any
     coachCategory?: PromptCategory;
+    // true when this is a Morning Warm-up (uses the day's generated prompts)
+    ritual?: boolean;
+    // explicit prompt list (rehearse / evening review) — propagated to next prompt
+    customPrompts?: string[];
   };
   SessionSummary: {
     mode: DrillMode;

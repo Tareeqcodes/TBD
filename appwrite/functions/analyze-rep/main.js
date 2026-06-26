@@ -22,6 +22,28 @@ export default async ({ req, res, log, error }) => {
     return res.json({ status: 'error', message: 'Invalid request body.' });
   }
 
+  // --- Action: generate fresh practice prompts (no audio) ---
+  if (body.action === 'suggest_prompts') {
+    try {
+      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning');
+      return res.json({ status: 'ok', prompts });
+    } catch (e) {
+      error(`Prompt suggestion failed: ${e.message}`);
+      return res.json({ status: 'error', message: 'Could not generate prompts.' });
+    }
+  }
+
+  // --- Action: generate a Live Conversation Prep cheat sheet (no audio) ---
+  if (body.action === 'suggest_cheatsheet') {
+    try {
+      const sheet = await suggestCheatsheet(body.scenario || 'a casual conversation');
+      return res.json({ status: 'ok', ...sheet });
+    } catch (e) {
+      error(`Cheat sheet failed: ${e.message}`);
+      return res.json({ status: 'error', message: 'Could not build the cheat sheet.' });
+    }
+  }
+
   const { audioBase64, mimeType, mode, promptText, userId, subscribed } = body;
   if (!audioBase64) {
     return res.json({ status: 'error', message: 'Missing audio.' });
@@ -112,6 +134,87 @@ async function gradeRep({ transcript, mode, promptText }) {
     .map((b) => b.text)
     .join('');
   return JSON.parse(text);
+}
+
+const PROMPTS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    prompts: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['prompts'],
+};
+
+const PROMPT_STYLES = {
+  morning: `Generate {n} short, open-ended English speaking warm-up prompts for a MORNING practice session.
+- Conversational and light — the kind of question a friend might ask over coffee.
+- Varied: mix opinions, personal reflection, plans for the day, and easy "what do you think" questions.
+- Each answerable out loud in 30–45 seconds. Under ~12 words. No numbering.
+- Avoid clichés like "tell me about yourself".`,
+  curveball: `Generate {n} conversational "curveball" prompts that train someone to respond and steer a live conversation in English.
+- Each is a short thing SOMEONE SAYS TO the user that they must react to out loud — disagreement, a sudden topic change, a tricky question, a bold claim.
+- Format each as: a quote of what the other person says, then "— respond." e.g. "Your boss says: 'I don't think you're ready for this.' — respond."
+- Vary the social situations (work, friends, strangers, family). Realistic and a little challenging.
+- Each answerable out loud in 20–40 seconds. No numbering.`,
+};
+
+// Generate a fresh, varied set of speaking prompts (morning or curveball style).
+async function suggestPrompts(count, style) {
+  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const n = Math.min(Math.max(count, 3), 10);
+  const template = PROMPT_STYLES[style] ?? PROMPT_STYLES.morning;
+  const message = await anthropic.messages.create({
+    model: 'claude-opus-4-8',
+    max_tokens: 700,
+    system: `${template.replace('{n}', String(n))}\n\nReturn only the JSON.`,
+    output_config: {
+      effort: 'low',
+      format: { type: 'json_schema', schema: PROMPTS_SCHEMA },
+    },
+    messages: [{ role: 'user', content: `Give me ${n} ${style} prompts.` }],
+  });
+  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const parsed = JSON.parse(text);
+  return Array.isArray(parsed.prompts) ? parsed.prompts.filter((p) => typeof p === 'string' && p.trim()) : [];
+}
+
+const CHEATSHEET_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    starters: { type: 'array', items: { type: 'string' } },
+    followups: { type: 'array', items: { type: 'string' } },
+    phrases: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['starters', 'followups', 'phrases'],
+};
+
+// Live Conversation Prep: a cheat sheet tailored to the user's scenario.
+async function suggestCheatsheet(scenario) {
+  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const message = await anthropic.messages.create({
+    model: 'claude-opus-4-8',
+    max_tokens: 900,
+    system: `You prep a fluent English speaker for a real upcoming conversation. Given their scenario, produce a short, natural cheat sheet.
+
+- starters: 5 natural things THEY can say to open or carry the conversation. Sound like a real person, not a textbook.
+- followups: 5 good follow-up questions to ask the other person to keep it flowing.
+- phrases: 3 handy natural phrases/expressions useful in this specific situation.
+
+Everything must sound like how a native speaker would actually phrase it. Keep each item one short line. Return only the JSON.`,
+    output_config: {
+      effort: 'low',
+      format: { type: 'json_schema', schema: CHEATSHEET_SCHEMA },
+    },
+    messages: [{ role: 'user', content: `Scenario: ${scenario}` }],
+  });
+  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const parsed = JSON.parse(text);
+  return {
+    starters: Array.isArray(parsed.starters) ? parsed.starters : [],
+    followups: Array.isArray(parsed.followups) ? parsed.followups : [],
+    phrases: Array.isArray(parsed.phrases) ? parsed.phrases : [],
+  };
 }
 
 // Returns true when the user is over the free daily cap. No-ops unless the
