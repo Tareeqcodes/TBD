@@ -1,5 +1,6 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
+import { audioUriToBase64 } from '../lib/audioFile';
 import type { DrillMode } from '../store/useAppStore';
 import type { RepAnalysis } from '../types/feedback';
 
@@ -9,35 +10,6 @@ interface AnalyzeArgs {
   promptText: string;
   userId?: string | null; // anonymous session id (lets the backend cap apply)
   subscribed?: boolean; // paid users skip the daily cap
-}
-
-// Read a local file:// recording into base64 via React Native's native XHR +
-// FileReader. We avoid expo-file-system here on purpose: in Expo Go the JS FS
-// APIs are scoped to a sub-folder and reject the recorder's cache/Audio path
-// ("missing READ permission"), while native XHR reads it fine.
-function audioUriToBase64(uri: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('GET', uri, true);
-    xhr.responseType = 'blob';
-    xhr.onload = () => {
-      // file:// reads report status 0 on success in React Native.
-      if (xhr.status !== 0 && (xhr.status < 200 || xhr.status >= 300)) {
-        reject(new Error(`Could not read recording (${xhr.status}).`));
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = String(reader.result); // data:<mime>;base64,XXXX
-        const comma = result.indexOf(',');
-        resolve(comma >= 0 ? result.slice(comma + 1) : result);
-      };
-      reader.onerror = () => reject(new Error('Could not encode recording.'));
-      reader.readAsDataURL(xhr.response as Blob);
-    };
-    xhr.onerror = () => reject(new Error('Could not read recording.'));
-    xhr.send();
-  });
 }
 
 // Send the rep's audio (base64) to the analyze-rep function, which transcribes

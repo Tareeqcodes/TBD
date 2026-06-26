@@ -9,6 +9,7 @@ import { levelFromXp, xpIntoLevel, XP } from '../../lib/gamification';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
 import { ensureDailyPrompts } from '../../services/dailyPrompts';
+import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { UNLOCK_ALL } from '../../config/features';
 import type { PromptCategory } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
@@ -35,9 +36,10 @@ export function HomeScreen({ navigation }: Props) {
   const repLog = useAppStore((s) => s.repLog);
   const weak = useMemo(() => weakCategory(repLog), [repLog]);
 
-  // Fetch today's Claude-generated morning prompts in the background.
+  // Fetch today's morning prompts + tidy up old saved recordings in the background.
   useEffect(() => {
     ensureDailyPrompts();
+    pruneOrphanRecordings();
   }, []);
 
   const level = levelFromXp(xp);

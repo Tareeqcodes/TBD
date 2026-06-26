@@ -10,6 +10,7 @@ import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing, typography } from '../../theme';
 import { useAppStore, type RepOutcome } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
+import { persistRecording } from '../../services/audioRetention';
 import {
   reflexScore,
   flowWpm,
@@ -377,23 +378,33 @@ function Scorecard({
   useEffect(() => {
     if (recordedRef.current) return;
     recordedRef.current = true;
-    const store = useAppStore.getState();
-    const result = store.completeRep({
-      score: metrics.score,
-      reflexMs,
-      fillerCount: feedback?.filler_word_count ?? null,
-      hesitation: feedback?.hesitation_estimate ?? null,
-      fillerWords: feedback?.filler_words_used ?? [],
-      naturalness: feedback?.naturalness_rating ?? null,
-      naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
-      mode,
-      category,
-      promptText,
-      audioUri,
-    });
-    setOutcome(result);
-    // Rare, cooldown-gated micro-coaching tip (Phase 3.4).
-    setCoachTip(store.consumeCoachTip());
+    let cancelled = false;
+    (async () => {
+      // Move the recording into durable storage so Before/After survives the OS
+      // clearing the cache. Best-effort — falls back to the cache uri.
+      const durableUri = audioUri ? await persistRecording(audioUri) : null;
+      if (cancelled) return;
+      const store = useAppStore.getState();
+      const result = store.completeRep({
+        score: metrics.score,
+        reflexMs,
+        fillerCount: feedback?.filler_word_count ?? null,
+        hesitation: feedback?.hesitation_estimate ?? null,
+        fillerWords: feedback?.filler_words_used ?? [],
+        naturalness: feedback?.naturalness_rating ?? null,
+        naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
+        mode,
+        category,
+        promptText,
+        audioUri: durableUri,
+      });
+      setOutcome(result);
+      // Rare, cooldown-gated micro-coaching tip (Phase 3.4).
+      setCoachTip(store.consumeCoachTip());
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [metrics.score, reflexMs]);
 
   const bestReflexMs = useAppStore((s) => s.bestReflexMs);

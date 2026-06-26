@@ -198,6 +198,12 @@ function messageOutcome(feedback: RepFeedback | null) {
 }
 
 function naturalnessTile(feedback: RepFeedback | null) {
+  // Use the real naturalness rating; fall back to hesitation only if the
+  // (pre-redeploy) function didn't return it.
+  const r = feedback?.naturalness_rating;
+  if (r === 'natural') return { value: 'Good', color: colors.success };
+  if (r === 'a_little_off') return { value: 'Okay', color: colors.warning };
+  if (r === 'unnatural') return { value: 'Choppy', color: colors.record };
   const h = feedback?.hesitation_estimate;
   if (h === 'low') return { value: 'Good', color: colors.success };
   if (h === 'medium') return { value: 'Okay', color: colors.warning };
