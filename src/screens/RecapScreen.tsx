@@ -25,6 +25,7 @@ export function RecapScreen({ navigation }: Props) {
       bestReflexMs: s.bestReflexMs,
       bestCombo: s.bestCombo,
       scoreHistory: s.scoreHistory,
+      repLog: s.repLog,
     });
   }, []);
   useEffect(() => {
@@ -33,19 +34,20 @@ export function RecapScreen({ navigation }: Props) {
 
   const cardRef = useRef<View>(null);
   const share = useMemo(() => {
-    if (stats.improvement != null && stats.improvement > 0) {
+    // Lead with the naturalness skill (the product), not speed.
+    if (stats.phrasingsLearned > 0) {
       return {
         eyebrow: `Last ${RECAP_INTERVAL_DAYS} days`,
-        value: `+${stats.improvement}`,
-        unit: 'fluency improvement',
+        value: `${stats.phrasingsLearned}`,
+        unit: 'phrasings learned',
         caption: `${stats.daysPracticed} days practiced 💪`,
-        message: `My English fluency is up +${stats.improvement} this week on ${APP_NAME} 📈`,
+        message: `Learned ${stats.phrasingsLearned} more natural ways to say things on ${APP_NAME} this week 🗣️`,
       };
     }
     return {
       eyebrow: `Last ${RECAP_INTERVAL_DAYS} days`,
       value: `${stats.totalReps}`,
-      unit: 'total reps',
+      unit: 'reps practiced',
       caption: `${stats.daysPracticed} days practiced 💪`,
       message: `${stats.totalReps} speaking reps and counting on ${APP_NAME} 🔥`,
     };
@@ -59,6 +61,12 @@ export function RecapScreen({ navigation }: Props) {
       </AppText>
 
       <View style={styles.grid}>
+        <RecapStat
+          label="Phrasings learned"
+          value={`${stats.phrasingsLearned}`}
+          icon="🗣️"
+          highlight={stats.phrasingsLearned > 0}
+        />
         <RecapStat label="Days practiced" value={`${stats.daysPracticed}`} icon="📅" />
         <RecapStat label="Total reps" value={`${stats.totalReps}`} icon="🎙️" />
         <RecapStat label="Fastest reflex" value={formatReflex(stats.fastestReflexMs)} icon="⚡" />

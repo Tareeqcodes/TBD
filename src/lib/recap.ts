@@ -12,6 +12,7 @@ export interface RecapStats {
   fastestReflexMs: number | null;
   longestCombo: number;
   improvement: number | null; // first → last Fluency Score in the rolling window
+  phrasingsLearned: number; // naturalness fixes surfaced this period
 }
 
 export function computeRecap(input: {
@@ -20,6 +21,7 @@ export function computeRecap(input: {
   bestReflexMs: number | null;
   bestCombo: number;
   scoreHistory: number[];
+  repLog: { createdAt: string; naturalnessIssueCount?: number }[];
 }): RecapStats {
   const recent = new Set<string>();
   for (let i = 0; i < RECAP_INTERVAL_DAYS; i++) {
@@ -30,11 +32,15 @@ export function computeRecap(input: {
   const daysPracticed = input.activeDays.filter((d) => recent.has(d)).length;
   const h = input.scoreHistory;
   const improvement = h.length >= 2 ? h[h.length - 1] - h[0] : null;
+  const phrasingsLearned = input.repLog
+    .filter((r) => recent.has((r.createdAt ?? '').slice(0, 10)))
+    .reduce((sum, r) => sum + (r.naturalnessIssueCount ?? 0), 0);
   return {
     daysPracticed,
     totalReps: input.totalReps,
     fastestReflexMs: input.bestReflexMs,
     longestCombo: input.bestCombo,
     improvement,
+    phrasingsLearned,
   };
 }

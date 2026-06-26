@@ -19,7 +19,7 @@ import {
   formatReflex,
   scoreTier,
 } from '../../lib/metrics';
-import { mean, COMBO } from '../../lib/gamification';
+import { COMBO } from '../../lib/gamification';
 import { badgeById } from '../../lib/badges';
 import { ShareCard } from '../../components/ShareCard';
 import { shareCard, shareChallenge } from '../../lib/share';
@@ -50,14 +50,34 @@ const ISSUE_LABEL: Record<string, string> = {
   other: 'phrasing',
 };
 
-// Pick the most impressive dimension of the rep for the share card.
+// Lead the share card with naturalness (the product); fall back to speed.
 function repShareContent(
+  feedback: RepFeedback | null,
   score: number | null,
   reflexMs: number | null,
   outcome: RepOutcome | null,
   streakCurrent: number
 ): { eyebrow: string; value: string; unit: string; caption: string; message: string } {
   const streakLine = streakCurrent > 0 ? `${streakCurrent}-day streak 🔥` : APP_NAME;
+  if (feedback?.naturalness_rating) {
+    const n = feedback.naturalness_issues?.length ?? 0;
+    if (n > 0) {
+      return {
+        eyebrow: 'Naturalness',
+        value: `${n}`,
+        unit: n === 1 ? 'phrasing learned' : 'phrasings learned',
+        caption: streakLine,
+        message: `Learned ${n} more natural way${n === 1 ? '' : 's'} to say things on ${APP_NAME} 🗣️`,
+      };
+    }
+    return {
+      eyebrow: 'Naturalness',
+      value: 'Natural',
+      unit: 'nailed it',
+      caption: streakLine,
+      message: `Sounded natural on ${APP_NAME} 🗣️`,
+    };
+  }
   const bests = outcome?.newBests ?? [];
   if (bests.includes('reflex') && reflexMs != null) {
     const v = formatReflex(reflexMs);
@@ -353,13 +373,11 @@ function Scorecard({
 
   const recordedRef = useRef(false);
   const [outcome, setOutcome] = useState<RepOutcome | null>(null);
-  const [trend, setTrend] = useState<number | null>(null);
   const [coachTip, setCoachTip] = useState<string | null>(null);
   useEffect(() => {
     if (recordedRef.current) return;
     recordedRef.current = true;
     const store = useAppStore.getState();
-    const avg = mean(store.scoreHistory);
     const result = store.completeRep({
       score: metrics.score,
       reflexMs,
@@ -374,7 +392,6 @@ function Scorecard({
       audioUri,
     });
     setOutcome(result);
-    setTrend(avg != null && metrics.score != null ? Math.round(metrics.score - avg) : null);
     // Rare, cooldown-gated micro-coaching tip (Phase 3.4).
     setCoachTip(store.consumeCoachTip());
   }, [metrics.score, reflexMs]);
@@ -389,8 +406,8 @@ function Scorecard({
   // Pick the most impressive dimension for the share card.
   const cardRef = useRef<View>(null);
   const share = useMemo(
-    () => repShareContent(metrics.score, reflexMs, outcome, streakCurrent),
-    [metrics.score, reflexMs, outcome, streakCurrent]
+    () => repShareContent(feedback, metrics.score, reflexMs, outcome, streakCurrent),
+    [feedback, metrics.score, reflexMs, outcome, streakCurrent]
   );
 
   // Guard against the old function shape (pre-redeploy) lacking naturalness fields.
@@ -405,6 +422,17 @@ function Scorecard({
           <AppText variant="title" color={nat.color} style={styles.naturalRating}>
             {nat.label}
           </AppText>
+
+          {(() => {
+            const n = feedback.naturalness_issues?.length ?? 0;
+            return (
+              <View style={[styles.fixChip, { backgroundColor: n > 0 ? colors.warningSoft : colors.successSoft }]}>
+                <AppText variant="label" color={n > 0 ? colors.warning : colors.success}>
+                  {n > 0 ? `🔧 ${n} phrasing${n === 1 ? '' : 's'} to fix` : '✓ All natural'}
+                </AppText>
+              </View>
+            );
+          })()}
 
           {feedback.suggested_alternative_phrasing ? (
             <View style={styles.rephrase}>
@@ -470,7 +498,6 @@ function Scorecard({
         <View style={styles.statsTop}>
           <AppText variant="label" color={colors.textMuted}>
             Fluency {metrics.score ?? '—'}
-            {trend != null ? (trend >= 0 ? `  ▲+${trend}` : `  ▼${trend}`) : ''}
           </AppText>
           {outcome ? <RewardPill label={`+${outcome.xpGained} XP`} /> : null}
         </View>
@@ -541,7 +568,11 @@ function Scorecard({
           <AppText variant="caption" color={colors.textFaint}>
             WHAT YOU SAID
           </AppText>
-          <HighlightedTranscript transcript={transcript} fillerSet={fillerSet} />
+          <HighlightedTranscript
+            transcript={transcript}
+            fillerSet={fillerSet}
+            issuePhrases={(feedback?.naturalness_issues ?? []).map((iss) => iss.said)}
+          />
         </View>
       ) : null}
     </View>
@@ -647,22 +678,40 @@ function Dial({
   );
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 function HighlightedTranscript({
   transcript,
   fillerSet,
+  issuePhrases,
 }: {
   transcript: string;
   fillerSet: Set<string>;
+  issuePhrases: string[];
 }) {
-  const tokens = transcript.split(/(\s+)/); // keep whitespace tokens
+  // Highlight flagged naturalness phrases (warning) + fillers (red) inline.
+  const issues = Array.from(new Set(issuePhrases.map((p) => p.trim()).filter((p) => p.length > 1))).sort(
+    (a, b) => b.length - a.length
+  );
+  const issueLower = new Set(issues.map((p) => p.toLowerCase()));
+  const fillers = Array.from(fillerSet).filter(Boolean);
+  const alts = [...issues.map(escapeRe), ...fillers.map((w) => `\\b${escapeRe(w)}\\b`)];
+
+  if (alts.length === 0) {
+    return <Text style={[typography.body, styles.transcriptText]}>{transcript}</Text>;
+  }
+
+  const re = new RegExp(`(${alts.join('|')})`, 'gi');
+  const parts = transcript.split(re);
   return (
-    <Text style={[typography.body, { color: colors.text, marginTop: spacing.sm }]}>
-      {tokens.map((tok, i) => {
-        const clean = tok.toLowerCase().replace(/[^a-z']/g, '');
-        const isFiller = clean.length > 0 && fillerSet.has(clean);
+    <Text style={[typography.body, styles.transcriptText]}>
+      {parts.map((seg, i) => {
+        const low = (seg ?? '').toLowerCase().trim();
+        const isIssue = issueLower.has(low);
+        const isFiller = !isIssue && fillerSet.has(low.replace(/[^a-z']/g, ''));
         return (
-          <Text key={i} style={isFiller ? styles.filler : undefined}>
-            {tok}
+          <Text key={i} style={isIssue ? styles.issuePhrase : isFiller ? styles.filler : undefined}>
+            {seg}
           </Text>
         );
       })}
@@ -712,6 +761,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   naturalRating: {
+    marginTop: spacing.xs,
+  },
+  fixChip: {
+    alignSelf: 'flex-start',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
     marginTop: spacing.xs,
   },
   rephrase: {
@@ -856,9 +912,18 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     marginTop: spacing.md,
   },
+  transcriptText: {
+    color: colors.text,
+    marginTop: spacing.sm,
+  },
   filler: {
     color: colors.record,
     backgroundColor: 'rgba(219,79,87,0.12)',
+    fontWeight: '700',
+  },
+  issuePhrase: {
+    color: colors.warning,
+    backgroundColor: colors.warningSoft,
     fontWeight: '700',
   },
   suggestion: {

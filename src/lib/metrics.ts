@@ -59,6 +59,25 @@ export function formatReflex(reflexMs: number | null): string {
   return `${(reflexMs / 1000).toFixed(1)}s`;
 }
 
+export type NatRating = 'natural' | 'a_little_off' | 'unnatural';
+
+/** Naturalness rating → headline label + a tone key (screens map tone→color). */
+export function naturalnessLabel(
+  rating: NatRating
+): { label: string; tone: 'success' | 'warning' | 'danger' } {
+  if (rating === 'natural') return { label: 'Sounded natural', tone: 'success' };
+  if (rating === 'a_little_off') return { label: 'A little off', tone: 'warning' };
+  return { label: 'Could be more natural', tone: 'danger' };
+}
+
+/** Most honest session read: worst rating wins (don't over-flatter). */
+export function worstNaturalness(ratings: NatRating[]): NatRating | null {
+  if (ratings.length === 0) return null;
+  if (ratings.includes('unnatural')) return 'unnatural';
+  if (ratings.includes('a_little_off')) return 'a_little_off';
+  return 'natural';
+}
+
 /** A short, on-thesis qualitative tag for the headline score. */
 export function scoreTier(score: number | null): string {
   if (score == null) return '';

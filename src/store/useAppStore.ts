@@ -145,6 +145,8 @@ interface AppState {
   sessionXp: number;
   sessionScores: number[];
   sessionReflexes: number[];
+  sessionNaturalness: ('natural' | 'a_little_off' | 'unnatural')[];
+  sessionIssues: number;
 
   demoRep: Rep | null;
 
@@ -230,6 +232,8 @@ export const useAppStore = create<AppState>()(
       sessionXp: 0,
       sessionScores: [],
       sessionReflexes: [],
+      sessionNaturalness: [],
+      sessionIssues: 0,
 
       demoRep: null,
 
@@ -262,7 +266,14 @@ export const useAppStore = create<AppState>()(
       setDemoRep: (rep) => set({ demoRep: rep }),
 
       startSession: () =>
-        set({ sessionScores: [], sessionReflexes: [], combo: 0, sessionXp: 0 }),
+        set({
+          sessionScores: [],
+          sessionReflexes: [],
+          sessionNaturalness: [],
+          sessionIssues: 0,
+          combo: 0,
+          sessionXp: 0,
+        }),
 
       completeRep: (input) => {
         const { score, reflexMs, fillerCount } = input;
@@ -341,6 +352,10 @@ export const useAppStore = create<AppState>()(
             reflexMs != null ? [...s.reflexHistory, reflexMs].slice(-HISTORY_CAP) : s.reflexHistory,
           sessionScores: score != null ? [...s.sessionScores, score] : s.sessionScores,
           sessionReflexes: reflexMs != null ? [...s.sessionReflexes, reflexMs] : s.sessionReflexes,
+          sessionNaturalness: input.naturalness
+            ? [...s.sessionNaturalness, input.naturalness]
+            : s.sessionNaturalness,
+          sessionIssues: s.sessionIssues + (input.naturalnessIssueCount ?? 0),
         });
 
         return {

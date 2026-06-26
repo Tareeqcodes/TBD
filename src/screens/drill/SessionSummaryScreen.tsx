@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing } from '../../theme';
-import { formatReflex } from '../../lib/metrics';
+import { formatReflex, naturalnessLabel, worstNaturalness } from '../../lib/metrics';
 import { levelFromXp } from '../../lib/gamification';
 import { badgeById } from '../../lib/badges';
 import { ShareCard } from '../../components/ShareCard';
@@ -14,18 +14,25 @@ import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SessionSummary'>;
 
+const toneColor = (tone: 'success' | 'warning' | 'danger') =>
+  tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.record;
+
 export function SessionSummaryScreen({ route, navigation }: Props) {
   const { repsCompleted } = route.params;
 
   // Snapshot the session stats before the streak/session math runs.
-  const sessionStats = useMemo(() => {
-    const { sessionScores, sessionReflexes } = useAppStore.getState();
+  const stats = useMemo(() => {
+    const { sessionScores, sessionReflexes, sessionNaturalness, sessionIssues } =
+      useAppStore.getState();
     const avgScore = sessionScores.length
       ? Math.round(sessionScores.reduce((s, n) => s + n, 0) / sessionScores.length)
       : null;
     const bestReflex = sessionReflexes.length ? Math.min(...sessionReflexes) : null;
-    return { avgScore, bestReflex };
+    const natRating = worstNaturalness(sessionNaturalness);
+    return { avgScore, bestReflex, natRating, issues: sessionIssues, hasNat: sessionNaturalness.length > 0 };
   }, []);
+
+  const nat = stats.natRating ? naturalnessLabel(stats.natRating) : null;
 
   // Apply the daily streak + session badges exactly once.
   const [outcome, setOutcome] = useState<SessionOutcome | null>(null);
@@ -36,26 +43,35 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
   const streak = useAppStore((s) => s.streak);
   const xp = useAppStore((s) => s.xp);
 
-  // Share card emphasizes the streak (most shareable), else avg fluency.
+  // Share card LEADS with naturalness (the product), not speed.
   const cardRef = useRef<View>(null);
   const share = useMemo(() => {
-    if (streak.current > 0) {
+    if (stats.hasNat && stats.issues > 0) {
       return {
-        eyebrow: 'On a roll',
-        value: `${streak.current}`,
-        unit: streak.current === 1 ? 'day streak' : 'day streak',
-        caption: `${repsCompleted} reps today 💪`,
-        message: `${streak.current}-day streak on ${APP_NAME} 🔥 ${APP_NAME} — training my English speaking reflexes.`,
+        eyebrow: 'Today',
+        value: `${stats.issues}`,
+        unit: stats.issues === 1 ? 'phrasing learned' : 'phrasings learned',
+        caption: `${repsCompleted} reps 💪`,
+        message: `Learned ${stats.issues} more natural way${stats.issues === 1 ? '' : 's'} to say things on ${APP_NAME} 🗣️`,
+      };
+    }
+    if (stats.hasNat) {
+      return {
+        eyebrow: 'Naturalness',
+        value: 'Natural',
+        unit: 'today',
+        caption: `${repsCompleted} reps 💪`,
+        message: `Sounded natural across ${repsCompleted} reps on ${APP_NAME} 🗣️`,
       };
     }
     return {
-      eyebrow: 'Session done',
-      value: `${sessionStats.avgScore ?? '—'}`,
-      unit: 'avg fluency',
+      eyebrow: 'On a roll',
+      value: `${streak.current}`,
+      unit: 'day streak',
       caption: `${repsCompleted} reps 💪`,
-      message: `Training my English speaking reflexes on ${APP_NAME}`,
+      message: `${streak.current}-day streak on ${APP_NAME} 🔥`,
     };
-  }, [streak.current, repsCompleted, sessionStats.avgScore]);
+  }, [stats, streak.current, repsCompleted]);
 
   return (
     <Screen scroll>
@@ -71,6 +87,39 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
         </AppText>
       </View>
 
+      {/* HERO cards — naturalness-led */}
+      <View style={styles.tiles}>
+        <View style={styles.tile}>
+          <Tag label="🗣️ NATURALNESS" color={colors.text} />
+          <AppText variant="title" color={nat ? toneColor(nat.tone) : colors.textFaint} style={styles.tileValue}>
+            {nat ? nat.label : 'Not scored'}
+          </AppText>
+        </View>
+        <View style={styles.tile}>
+          <Tag label="🔧 TO FIX" color={colors.text} />
+          <AppText
+            variant="display"
+            color={stats.issues > 0 ? colors.warning : colors.success}
+            style={styles.tileValue}
+          >
+            {stats.hasNat ? stats.issues : '—'}
+          </AppText>
+          <AppText variant="caption" color={colors.textMuted}>
+            {stats.issues === 1 ? 'phrasing to fix' : 'phrasings to fix'}
+          </AppText>
+        </View>
+      </View>
+
+      {/* Demoted speed/habit metrics */}
+      <View style={styles.secondaryRow}>
+        <AppText variant="caption" color={colors.textMuted}>
+          ⚡ Fastest {formatReflex(stats.bestReflex)}
+        </AppText>
+        <AppText variant="caption" color={colors.textMuted}>
+          🎯 Avg fluency {stats.avgScore ?? '—'}
+        </AppText>
+      </View>
+
       <View style={styles.streakBanner}>
         <AppText variant="heading" color={colors.accent}>
           🔥 {streak.current} day{streak.current === 1 ? '' : 's'}
@@ -82,15 +131,6 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
               ? 'Your best streak yet'
               : `Longest ${streak.longest} · Level ${levelFromXp(xp)}`}
         </AppText>
-      </View>
-
-      <View style={styles.tiles}>
-        <Stat icon="⚡" label="Fastest reflex" value={formatReflex(sessionStats.bestReflex)} />
-        <Stat
-          icon="🎯"
-          label="Avg fluency"
-          value={sessionStats.avgScore != null ? `${sessionStats.avgScore}` : '—'}
-        />
       </View>
 
       {outcome && outcome.newBadges.length > 0 ? (
@@ -114,15 +154,10 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
       ) : null}
 
       <View style={styles.footer}>
-        <Button
-          label="📤  Share"
-          variant="secondary"
-          onPress={() => shareCard(cardRef, share.message)}
-        />
+        <Button label="📤  Share" variant="secondary" onPress={() => shareCard(cardRef, share.message)} />
         <Button label="Back to dashboard" onPress={() => navigation.popToTop()} />
       </View>
 
-      {/* Off-screen branded share template */}
       <View style={styles.offscreen} pointerEvents="none">
         <ShareCard
           ref={cardRef}
@@ -136,35 +171,16 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
   );
 }
 
-function Stat({ icon, label, value }: { icon: string; label: string; value: string }) {
-  return (
-    <View style={styles.tile}>
-      <Tag label={`${icon} ${label.toUpperCase()}`} />
-      <AppText variant="title" style={styles.tileValue}>
-        {value}
-      </AppText>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   hero: {
     alignItems: 'center',
     gap: spacing.sm,
     marginTop: spacing.xl,
   },
-  streakBanner: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginTop: spacing.xl,
-  },
   tiles: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginTop: spacing.md,
+    marginTop: spacing.xl,
   },
   tile: {
     flex: 1,
@@ -177,6 +193,20 @@ const styles = StyleSheet.create({
   },
   tileValue: {
     fontWeight: '700',
+  },
+  secondaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: spacing.lg,
+    marginTop: spacing.md,
+  },
+  streakBanner: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.md,
+    padding: spacing.lg,
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.md,
   },
   badges: {
     marginTop: spacing.md,
