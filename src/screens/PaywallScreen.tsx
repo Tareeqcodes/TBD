@@ -10,8 +10,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Paywall'>;
 
 const BENEFITS = [
   'Unlimited reps — drill as much as you want',
-  'Full feedback breakdown + suggested phrasing',
-  'Extended audio history to compare over time',
+  'Before/after voice comparison — hear yourself improve',
+  'Your full coaching-insights history',
 ];
 
 // Screen 8. Triggered after the free daily rep cap. v1 uses a simple boolean

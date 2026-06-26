@@ -12,6 +12,7 @@ import { DEMO_SCENARIO } from '../../constants/prompts';
 import { flowWpm } from '../../lib/metrics';
 import { useAppStore } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
+import { entitled } from '../../config/features';
 import type { RepAnalysis, RepFeedback } from '../../types/feedback';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
@@ -43,7 +44,7 @@ export function ResultScreen({ route, navigation }: Props) {
       mode: 'speed_round',
       promptText: DEMO_SCENARIO.prompt,
       userId: useAppStore.getState().userId,
-      subscribed: useAppStore.getState().isSubscribed,
+      subscribed: entitled(useAppStore.getState().isSubscribed, 'unlimited_reps'),
     }).then(setAnalysis);
   }, [audioUri]);
 

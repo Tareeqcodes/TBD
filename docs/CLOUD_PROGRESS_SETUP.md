@@ -30,6 +30,7 @@ falls back to local-only (no crash).
    | `bestReflexMs` | Integer | — | no | — |
    | `scoreHistory` | String | 8192 | no | — |
    | `activeDays` | String | 8192 | no | — |
+   | `gamification` | String | 8192 | no | — |
 
 ## 3. Put the IDs in app.json
 Fill `expo.extra`:

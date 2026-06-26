@@ -47,6 +47,16 @@ export default function App() {
         bestReflexMs: store.bestReflexMs,
         scoreHistory: store.scoreHistory,
         activeDays: store.activeDays,
+        gamification: {
+          xp: store.xp,
+          badges: store.badges,
+          bestFluencyScore: store.bestFluencyScore,
+          bestCombo: store.bestCombo,
+          quickReps: store.quickReps,
+          cleanFillerStreak: store.cleanFillerStreak,
+          reflexHistory: store.reflexHistory,
+          totalReps: store.totalReps,
+        },
       };
       const cloud = await loadProgress(userId);
       if (cancelled) return;

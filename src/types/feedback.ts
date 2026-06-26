@@ -1,14 +1,26 @@
-// Structured feedback from the Claude engine (spec Section 6).
-// Retrieval-speed + hesitation only — NOT grammar correction.
+// Structured feedback from the Claude engine. PRIMARY signal = naturalness /
+// word-choice (collocation); hesitation + fillers are secondary. NOT grammar.
+export type NaturalnessRating = 'natural' | 'a_little_off' | 'unnatural';
+
+export interface NaturalnessIssue {
+  said: string;
+  issue: 'wrong_collocation' | 'wrong_preposition' | 'literal_translation' | 'too_formal' | 'other';
+  better: string;
+}
+
 export interface RepFeedback {
+  // Primary — how native the phrasing sounded
+  naturalness_rating: NaturalnessRating;
+  naturalness_issues: NaturalnessIssue[];
+  /** A full natural rephrasing; populated whenever rating isn't "natural". */
+  suggested_alternative_phrasing: string;
+  // Secondary — delivery
+  hesitation_estimate: 'low' | 'medium' | 'high';
   filler_word_count: number;
   filler_words_used: string[];
-  hesitation_estimate: 'low' | 'medium' | 'high';
   completed_thought: boolean;
   response_relevance: 'on-topic' | 'partially-related' | 'off-topic';
   encouragement_note: string;
-  /** Optional tighter phrasing; empty string when not applicable. */
-  suggested_alternative_phrasing: string;
 }
 
 // What the analyze-rep function returns to the client.

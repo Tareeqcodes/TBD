@@ -20,4 +20,6 @@ export { SessionSummaryScreen } from './drill/SessionSummaryScreen';
 // Locked / coming-soon + paywall
 export { LiveConversationPrepScreen } from './locked/LiveConversationPrepScreen';
 export { EveningReviewScreen } from './locked/EveningReviewScreen';
+export { RecapScreen } from './RecapScreen';
+export { BeforeAfterScreen } from './BeforeAfterScreen';
 export { PaywallScreen } from './PaywallScreen';

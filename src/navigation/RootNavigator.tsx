@@ -11,6 +11,8 @@ import {
   SessionSummaryScreen,
   LiveConversationPrepScreen,
   EveningReviewScreen,
+  RecapScreen,
+  BeforeAfterScreen,
   PaywallScreen,
 } from '../screens';
 import type { RootStackParamList } from './types';
@@ -72,6 +74,12 @@ export function RootNavigator() {
             options={darkHeader}
           />
 
+          <Stack.Screen
+            name="Recap"
+            component={RecapScreen}
+            options={{ ...darkHeader, presentation: 'modal' }}
+          />
+          <Stack.Screen name="BeforeAfter" component={BeforeAfterScreen} options={darkHeader} />
           <Stack.Screen
             name="Paywall"
             component={PaywallScreen}

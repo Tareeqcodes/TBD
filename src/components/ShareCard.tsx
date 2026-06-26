@@ -1,0 +1,105 @@
+import React, { forwardRef } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AppText } from './Text';
+import { colors, spacing } from '../theme';
+import { APP_NAME, APP_TAGLINE } from '../constants/brand';
+
+export interface ShareCardProps {
+  /** Top eyebrow line, e.g. "NEW PERSONAL BEST". */
+  eyebrow: string;
+  /** The big hero value, e.g. "0.9s" or "87". */
+  value: string;
+  /** Small unit/label under the value, e.g. "reflex" or "fluency score". */
+  unit: string;
+  /** A line of context, e.g. "5-day streak 🔥". */
+  caption: string;
+}
+
+// A purpose-built 9:16 share template (rendered off-screen, captured to an
+// image). Bold and legible at a glance on a feed — NOT a screenshot of the UI.
+export const ShareCard = forwardRef<View, ShareCardProps>(function ShareCard(
+  { eyebrow, value, unit, caption },
+  ref
+) {
+  return (
+    <View ref={ref} collapsable={false} style={styles.card}>
+      <View style={styles.header}>
+        <View style={styles.dot} />
+        <AppText style={styles.wordmark}>{APP_NAME}</AppText>
+      </View>
+
+      <View style={styles.body}>
+        <AppText style={styles.eyebrow}>{eyebrow.toUpperCase()}</AppText>
+        <AppText style={styles.value}>{value}</AppText>
+        <AppText style={styles.unit}>{unit}</AppText>
+        <AppText style={styles.caption}>{caption}</AppText>
+      </View>
+
+      <AppText style={styles.footer}>
+        {APP_TAGLINE} · {APP_NAME}
+      </AppText>
+    </View>
+  );
+});
+
+// Rendered at 9:16 (360×640 dp), captured upscaled to 1080×1920.
+const styles = StyleSheet.create({
+  card: {
+    width: 360,
+    height: 640,
+    backgroundColor: colors.accent,
+    padding: spacing.xl,
+    justifyContent: 'space-between',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  dot: {
+    width: 18,
+    height: 18,
+    borderRadius: 6,
+    backgroundColor: colors.onAccent,
+  },
+  wordmark: {
+    color: colors.onAccent,
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  body: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  eyebrow: {
+    color: colors.accentSoft,
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: 1.5,
+    marginBottom: spacing.sm,
+  },
+  value: {
+    color: colors.onAccent,
+    fontSize: 96,
+    fontWeight: '800',
+    letterSpacing: -2,
+  },
+  unit: {
+    color: colors.onAccent,
+    fontSize: 22,
+    fontWeight: '500',
+    marginTop: spacing.xs,
+  },
+  caption: {
+    color: colors.onAccent,
+    fontSize: 24,
+    fontWeight: '600',
+    marginTop: spacing.xl,
+  },
+  footer: {
+    color: colors.accentSoft,
+    fontSize: 15,
+    fontWeight: '500',
+  },
+});

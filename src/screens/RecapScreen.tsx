@@ -1,0 +1,151 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import { StyleSheet, View } from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Screen, AppText, Button, Tag } from '../components';
+import { colors, radius, spacing } from '../theme';
+import { formatReflex } from '../lib/metrics';
+import { computeRecap, RECAP_INTERVAL_DAYS } from '../lib/recap';
+import { ShareCard } from '../components/ShareCard';
+import { shareCard } from '../lib/share';
+import { APP_NAME } from '../constants/brand';
+import { useAppStore } from '../store/useAppStore';
+import type { RootStackParamList } from '../navigation/types';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'Recap'>;
+
+export function RecapScreen({ navigation }: Props) {
+  const markRecapSeen = useAppStore((s) => s.markRecapSeen);
+
+  // Snapshot stats, then mark the recap seen so it won't resurface for a week.
+  const stats = useMemo(() => {
+    const s = useAppStore.getState();
+    return computeRecap({
+      activeDays: s.activeDays,
+      totalReps: s.totalReps,
+      bestReflexMs: s.bestReflexMs,
+      bestCombo: s.bestCombo,
+      scoreHistory: s.scoreHistory,
+    });
+  }, []);
+  useEffect(() => {
+    markRecapSeen();
+  }, [markRecapSeen]);
+
+  const cardRef = useRef<View>(null);
+  const share = useMemo(() => {
+    if (stats.improvement != null && stats.improvement > 0) {
+      return {
+        eyebrow: `Last ${RECAP_INTERVAL_DAYS} days`,
+        value: `+${stats.improvement}`,
+        unit: 'fluency improvement',
+        caption: `${stats.daysPracticed} days practiced 💪`,
+        message: `My English fluency is up +${stats.improvement} this week on ${APP_NAME} 📈`,
+      };
+    }
+    return {
+      eyebrow: `Last ${RECAP_INTERVAL_DAYS} days`,
+      value: `${stats.totalReps}`,
+      unit: 'total reps',
+      caption: `${stats.daysPracticed} days practiced 💪`,
+      message: `${stats.totalReps} speaking reps and counting on ${APP_NAME} 🔥`,
+    };
+  }, [stats]);
+
+  return (
+    <Screen scroll>
+      <Tag label="YOUR WEEK IN REVIEW" color={colors.text} />
+      <AppText variant="title" style={styles.title}>
+        Look how far you've come
+      </AppText>
+
+      <View style={styles.grid}>
+        <RecapStat label="Days practiced" value={`${stats.daysPracticed}`} icon="📅" />
+        <RecapStat label="Total reps" value={`${stats.totalReps}`} icon="🎙️" />
+        <RecapStat label="Fastest reflex" value={formatReflex(stats.fastestReflexMs)} icon="⚡" />
+        <RecapStat label="Longest combo" value={`${stats.longestCombo}`} icon="🔥" />
+        <RecapStat
+          label="Fluency change"
+          value={stats.improvement != null ? `${stats.improvement >= 0 ? '+' : ''}${stats.improvement}` : '—'}
+          icon="📈"
+          highlight={stats.improvement != null && stats.improvement > 0}
+        />
+      </View>
+
+      <View style={styles.footer}>
+        <Button label="📤  Share my week" onPress={() => shareCard(cardRef, share.message)} />
+        <Button label="Done" variant="ghost" onPress={() => navigation.goBack()} />
+      </View>
+
+      <View style={styles.offscreen} pointerEvents="none">
+        <ShareCard
+          ref={cardRef}
+          eyebrow={share.eyebrow}
+          value={share.value}
+          unit={share.unit}
+          caption={share.caption}
+        />
+      </View>
+    </Screen>
+  );
+}
+
+function RecapStat({
+  label,
+  value,
+  icon,
+  highlight,
+}: {
+  label: string;
+  value: string;
+  icon: string;
+  highlight?: boolean;
+}) {
+  return (
+    <View style={[styles.stat, highlight && styles.statHighlight]}>
+      <AppText variant="caption" color={colors.textMuted}>
+        {icon} {label}
+      </AppText>
+      <AppText variant="title" color={highlight ? colors.success : colors.text} style={styles.statValue}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: {
+    marginTop: spacing.sm,
+    marginBottom: spacing.lg,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  stat: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  statHighlight: {
+    backgroundColor: colors.successSoft,
+    borderColor: 'transparent',
+  },
+  statValue: {
+    fontWeight: '700',
+  },
+  footer: {
+    marginTop: spacing.xl,
+    gap: spacing.sm,
+  },
+  offscreen: {
+    position: 'absolute',
+    top: -10000,
+    left: 0,
+  },
+});

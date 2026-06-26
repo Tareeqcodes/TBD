@@ -6,6 +6,8 @@ import { colors, radius, spacing } from '../../theme';
 import { SILENCE_DBFS } from '../../audio/config';
 import {
   getPrompt,
+  getCategoryPrompt,
+  CATEGORY_LABELS,
   MAX_RECORDING_SECONDS,
   PROMPTS_PER_SESSION,
 } from '../../constants/prompts';
@@ -28,11 +30,13 @@ function meterLevel(metering: number | undefined): number {
 }
 
 export function DrillSessionScreen({ route, navigation }: Props) {
-  const { mode, sessionLength, promptIndex = 0 } = route.params;
+  const { mode, sessionLength, promptIndex = 0, coachCategory } = route.params;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
 
   const total = PROMPTS_PER_SESSION[sessionLength];
-  const promptText = getPrompt(mode, promptIndex);
+  const promptText = coachCategory
+    ? getCategoryPrompt(mode, coachCategory, promptIndex)
+    : getPrompt(mode, promptIndex);
   const maxRecordingSeconds = MAX_RECORDING_SECONDS[mode];
 
   // Reset the per-session score/reflex buffer at the start of a session.
@@ -50,9 +54,10 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         audioUri: uri,
         reflexMs: meta.reflexMs,
         durationMs: meta.durationMs,
+        coachCategory,
       });
     },
-    [navigation, mode, sessionLength, promptIndex, total]
+    [navigation, mode, sessionLength, promptIndex, total, coachCategory]
   );
 
   const { phase, countdownValue, elapsedMs, metering, stop } = useDrillSession({
@@ -107,6 +112,16 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   return (
     <Screen>
       <Tag label={`PROMPT ${promptIndex + 1} OF ${total}`} />
+
+      {/* Transparent coaching framing (Phase 3.2) */}
+      {coachCategory ? (
+        <View style={styles.coachBanner}>
+          <AppText variant="caption" color={colors.accent}>
+            🎯 Themed around {CATEGORY_LABELS[coachCategory].toLowerCase()} — your trickiest
+            category lately.
+          </AppText>
+        </View>
+      ) : null}
 
       <View style={styles.promptArea}>
         <AppText variant="title" center>
@@ -176,6 +191,12 @@ export function DrillSessionScreen({ route, navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  coachBanner: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.md,
+  },
   promptArea: {
     flex: 1,
     justifyContent: 'center',

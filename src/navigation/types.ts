@@ -1,5 +1,6 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { DrillMode, SessionLength } from '../store/useAppStore';
+import type { PromptCategory } from '../constants/prompts';
 
 // First-run sequence — matches the onboarding mockup, then the track screen.
 // Welcome → Enable mic → First scenario → Result (+ save progress) → Focus →
@@ -37,6 +38,8 @@ export type RootStackParamList = {
     ritual?: boolean;
     // which prompt in the session we're on (0-based)
     promptIndex?: number;
+    // adaptive coaching: lock this session to a weak category (Phase 3.2)
+    coachCategory?: PromptCategory;
   };
   Feedback: {
     mode: DrillMode;
@@ -49,6 +52,8 @@ export type RootStackParamList = {
     reflexMs: number | null;
     // total recorded length in ms
     durationMs: number;
+    // adaptive coaching category in play, if any
+    coachCategory?: PromptCategory;
   };
   SessionSummary: {
     mode: DrillMode;
@@ -59,6 +64,8 @@ export type RootStackParamList = {
   LiveConversationPrep: undefined;
   EveningReview: undefined;
 
+  Recap: undefined;
+  BeforeAfter: undefined;
   Paywall: undefined;
 };
 

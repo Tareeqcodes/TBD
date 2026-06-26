@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   setAudioModeAsync,
@@ -8,8 +8,13 @@ import {
 } from 'expo-audio';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing, typography } from '../../theme';
-import { getPrompt } from '../../constants/prompts';
-import { useAppStore } from '../../store/useAppStore';
+import {
+  getPrompt,
+  getPromptCategory,
+  getCategoryPrompt,
+  type PromptCategory,
+} from '../../constants/prompts';
+import { useAppStore, type RepOutcome } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import {
   reflexScore,
@@ -20,8 +25,74 @@ import {
   formatReflex,
   scoreTier,
 } from '../../lib/metrics';
+import { mean, COMBO } from '../../lib/gamification';
+import { badgeById } from '../../lib/badges';
+import { ShareCard } from '../../components/ShareCard';
+import { shareCard, shareChallenge } from '../../lib/share';
+import { entitled } from '../../config/features';
+import { APP_NAME } from '../../constants/brand';
+import type { DrillMode } from '../../store/useAppStore';
 import type { RepAnalysis, RepFeedback } from '../../types/feedback';
 import type { RootStackParamList } from '../../navigation/types';
+
+const BEST_LABEL: Record<string, string> = {
+  reflex: '⚡ New personal best reflex!',
+  fluency: '🎯 New best Fluency Score!',
+  combo: '🔥 Longest combo yet!',
+};
+
+// Naturalness rating → headline tier (mirrors onboarding's Result screen).
+function naturalnessHero(rating: RepFeedback['naturalness_rating']): { label: string; color: string } {
+  if (rating === 'natural') return { label: 'Sounded natural ✓', color: colors.success };
+  if (rating === 'a_little_off') return { label: 'A little off', color: colors.warning };
+  return { label: 'Could sound more natural', color: colors.record };
+}
+
+const ISSUE_LABEL: Record<string, string> = {
+  wrong_collocation: 'word pairing',
+  wrong_preposition: 'preposition',
+  literal_translation: 'literal translation',
+  too_formal: 'too formal',
+  other: 'phrasing',
+};
+
+// Pick the most impressive dimension of the rep for the share card.
+function repShareContent(
+  score: number | null,
+  reflexMs: number | null,
+  outcome: RepOutcome | null,
+  streakCurrent: number
+): { eyebrow: string; value: string; unit: string; caption: string; message: string } {
+  const streakLine = streakCurrent > 0 ? `${streakCurrent}-day streak 🔥` : APP_NAME;
+  const bests = outcome?.newBests ?? [];
+  if (bests.includes('reflex') && reflexMs != null) {
+    const v = formatReflex(reflexMs);
+    return {
+      eyebrow: 'New personal best',
+      value: v,
+      unit: 'reflex time',
+      caption: streakLine,
+      message: `New personal best — ${v} speaking reflex on ${APP_NAME} ⚡`,
+    };
+  }
+  if (score != null) {
+    const isBest = bests.includes('fluency');
+    return {
+      eyebrow: isBest ? 'New best score' : 'Fluency score',
+      value: `${score}`,
+      unit: 'fluency score',
+      caption: streakLine,
+      message: `${isBest ? 'New best — ' : ''}Fluency score ${score} on ${APP_NAME} 🎯`,
+    };
+  }
+  return {
+    eyebrow: 'Speaking reflexes',
+    value: reflexMs != null ? formatReflex(reflexMs) : APP_NAME,
+    unit: reflexMs != null ? 'reflex time' : '',
+    caption: streakLine,
+    message: `Training my English speaking reflexes on ${APP_NAME}`,
+  };
+}
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Feedback'>;
 
@@ -38,7 +109,7 @@ const LOADING_MESSAGES = [
 const DISFLUENCIES = ['um', 'uh', 'uhh', 'umm', 'er', 'erm', 'ah', 'hmm', 'mm', 'mhm'];
 
 export function FeedbackScreen({ route, navigation }: Props) {
-  const { mode, sessionLength, promptIndex, totalPrompts, audioUri, reflexMs, durationMs } =
+  const { mode, sessionLength, promptIndex, totalPrompts, audioUri, reflexMs, durationMs, coachCategory } =
     route.params;
   const isLast = promptIndex + 1 >= totalPrompts;
   const isSubscribed = useAppStore((s) => s.isSubscribed);
@@ -65,9 +136,11 @@ export function FeedbackScreen({ route, navigation }: Props) {
     analyzeRep({
       audioUri,
       mode,
-      promptText: getPrompt(mode, promptIndex),
+      promptText: coachCategory
+        ? getCategoryPrompt(mode, coachCategory, promptIndex)
+        : getPrompt(mode, promptIndex),
       userId: useAppStore.getState().userId,
-      subscribed: useAppStore.getState().isSubscribed,
+      subscribed: entitled(useAppStore.getState().isSubscribed, 'unlimited_reps'),
     }).then((result) => setState({ kind: 'analysis', result }));
   }, [audioUri, mode, promptIndex]);
 
@@ -96,12 +169,13 @@ export function FeedbackScreen({ route, navigation }: Props) {
       : '▶︎  Play your recording';
 
   const tryAgain = () =>
-    navigation.replace('DrillSession', { mode, sessionLength, promptIndex });
+    navigation.replace('DrillSession', { mode, sessionLength, promptIndex, coachCategory });
   const goNext = () => {
     if (isLast) navigation.replace('SessionSummary', { mode, repsCompleted: totalPrompts });
     else
       navigation.replace('DrillSession', {
         mode,
+        coachCategory,
         sessionLength,
         promptIndex: promptIndex + 1,
       });
@@ -131,6 +205,10 @@ export function FeedbackScreen({ route, navigation }: Props) {
       ) : (
         <ResultBody
           result={state.result}
+          mode={mode}
+          promptIndex={promptIndex}
+          coachCategory={coachCategory}
+          audioUri={audioUri}
           reflexMs={reflexMs}
           durationMs={durationMs}
           isSubscribed={isSubscribed}
@@ -150,12 +228,20 @@ export function FeedbackScreen({ route, navigation }: Props) {
 
 function ResultBody({
   result,
+  mode,
+  promptIndex,
+  coachCategory,
+  audioUri,
   reflexMs,
   durationMs,
   isSubscribed,
   onUpgrade,
 }: {
   result: RepAnalysis;
+  mode: DrillMode;
+  promptIndex: number;
+  coachCategory?: PromptCategory;
+  audioUri: string | null;
   reflexMs: number | null;
   durationMs: number;
   isSubscribed: boolean;
@@ -199,6 +285,10 @@ function ResultBody({
     <Scorecard
       transcript={result.transcript}
       feedback={result.feedback}
+      mode={mode}
+      promptIndex={promptIndex}
+      coachCategory={coachCategory}
+      audioUri={audioUri}
       reflexMs={reflexMs}
       durationMs={durationMs}
       isSubscribed={isSubscribed}
@@ -210,6 +300,10 @@ function ResultBody({
 function Scorecard({
   transcript,
   feedback,
+  mode,
+  promptIndex,
+  coachCategory,
+  audioUri,
   reflexMs,
   durationMs,
   isSubscribed,
@@ -217,6 +311,10 @@ function Scorecard({
 }: {
   transcript: string;
   feedback: RepFeedback | null;
+  mode: DrillMode;
+  promptIndex: number;
+  coachCategory?: PromptCategory;
+  audioUri: string | null;
   reflexMs: number | null;
   durationMs: number;
   isSubscribed: boolean;
@@ -234,106 +332,195 @@ function Scorecard({
     return { wpm, dials, score: fluencyScore(dials) };
   }, [transcript, feedback, reflexMs, durationMs]);
 
-  // Side-effect: record best + score history once, and capture the celebration.
+  // Side-effect: process the rep once (XP, combo, bests, badges) + capture trend.
+  const promptCategory = coachCategory ?? getPromptCategory(mode, promptIndex);
+  const resolvedPrompt = coachCategory
+    ? getCategoryPrompt(mode, coachCategory, promptIndex)
+    : getPrompt(mode, promptIndex);
+
   const recordedRef = useRef(false);
-  const [celebration, setCelebration] = useState<{ isBest: boolean; trend: number | null }>({
-    isBest: false,
-    trend: null,
-  });
+  const [outcome, setOutcome] = useState<RepOutcome | null>(null);
+  const [trend, setTrend] = useState<number | null>(null);
+  const [coachTip, setCoachTip] = useState<string | null>(null);
   useEffect(() => {
     if (recordedRef.current) return;
     recordedRef.current = true;
     const store = useAppStore.getState();
-    const prevHistory = store.scoreHistory;
-    const isBest = store.recordReflex(reflexMs);
-    store.recordRep(metrics.score, reflexMs);
-    const avg = prevHistory.length
-      ? prevHistory.reduce((s, n) => s + n, 0) / prevHistory.length
-      : null;
-    const trend = avg != null && metrics.score != null ? Math.round(metrics.score - avg) : null;
-    setCelebration({ isBest, trend });
+    const avg = mean(store.scoreHistory);
+    const result = store.completeRep({
+      score: metrics.score,
+      reflexMs,
+      fillerCount: feedback?.filler_word_count ?? null,
+      hesitation: feedback?.hesitation_estimate ?? null,
+      fillerWords: feedback?.filler_words_used ?? [],
+      naturalness: feedback?.naturalness_rating ?? null,
+      naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
+      mode,
+      category: promptCategory,
+      promptText: resolvedPrompt,
+      audioUri,
+    });
+    setOutcome(result);
+    setTrend(avg != null && metrics.score != null ? Math.round(metrics.score - avg) : null);
+    // Rare, cooldown-gated micro-coaching tip (Phase 3.4).
+    setCoachTip(store.consumeCoachTip());
   }, [metrics.score, reflexMs]);
 
   const bestReflexMs = useAppStore((s) => s.bestReflexMs);
+  const streakCurrent = useAppStore((s) => s.streak.current);
   const fillerSet = useMemo(() => {
     const flagged = (feedback?.filler_words_used ?? []).map((w) => w.toLowerCase());
     return new Set([...DISFLUENCIES, ...flagged]);
   }, [feedback]);
 
+  // Pick the most impressive dimension for the share card.
+  const cardRef = useRef<View>(null);
+  const share = useMemo(
+    () => repShareContent(metrics.score, reflexMs, outcome, streakCurrent),
+    [metrics.score, reflexMs, outcome, streakCurrent]
+  );
+
+  // Guard against the old function shape (pre-redeploy) lacking naturalness fields.
+  const nat = feedback?.naturalness_rating ? naturalnessHero(feedback.naturalness_rating) : null;
+
   return (
     <View>
-      {celebration.isBest && reflexMs != null ? (
-        <View style={styles.bestBanner}>
-          <AppText variant="label" color={colors.onAccent}>
-            ⚡ New personal best reflex!
+      {/* HERO: naturalness — the first thing the user reads */}
+      {feedback && nat ? (
+        <View style={styles.naturalHero}>
+          <Tag label="NATURALNESS" color={colors.text} />
+          <AppText variant="title" color={nat.color} style={styles.naturalRating}>
+            {nat.label}
+          </AppText>
+
+          {feedback.suggested_alternative_phrasing ? (
+            <View style={styles.rephrase}>
+              <AppText variant="caption" color={colors.textMuted} style={styles.rephraseLabel}>
+                A MORE NATURAL WAY TO SAY IT
+              </AppText>
+              <AppText variant="body" style={styles.rephraseText}>
+                "{feedback.suggested_alternative_phrasing}"
+              </AppText>
+            </View>
+          ) : null}
+
+          {(feedback.naturalness_issues?.length ?? 0) > 0 ? (
+            <View style={styles.issues}>
+              {feedback.naturalness_issues.slice(0, 3).map((iss, i) => (
+                <View key={i} style={styles.issueRow}>
+                  <AppText variant="body">
+                    <AppText variant="body" color={colors.record}>"{iss.said}"</AppText>
+                    {'  →  '}
+                    <AppText variant="body" color={colors.success}>"{iss.better}"</AppText>
+                  </AppText>
+                  <AppText variant="caption" color={colors.textFaint}>
+                    {ISSUE_LABEL[iss.issue] ?? iss.issue}
+                  </AppText>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={styles.naturalHero}>
+          <Tag label="NATURALNESS" color={colors.text} />
+          <AppText variant="body" color={colors.textMuted} style={styles.naturalRating}>
+            The naturalness coach didn't respond this time — your transcript and stats are below.
           </AppText>
         </View>
-      ) : null}
-
-      {/* Hero: Fluency Score */}
-      <View style={styles.hero}>
-        <Tag label="FLUENCY SCORE" />
-        <View style={styles.heroRow}>
-          <Text style={styles.heroScore}>{metrics.score ?? '—'}</Text>
-          <View style={styles.heroSide}>
-            <AppText variant="heading" color={colors.accent}>
-              {scoreTier(metrics.score)}
-            </AppText>
-            {celebration.trend != null ? (
-              <AppText
-                variant="caption"
-                color={celebration.trend >= 0 ? colors.success : colors.warning}
-              >
-                {celebration.trend >= 0 ? `▲ +${celebration.trend}` : `▼ ${celebration.trend}`} vs your avg
-              </AppText>
-            ) : (
-              <AppText variant="caption" color={colors.textFaint}>
-                your first scored rep
-              </AppText>
-            )}
-          </View>
-        </View>
-      </View>
-
-      {/* Three dials */}
-      <View style={styles.dials}>
-        <Dial
-          icon="⚡"
-          label="Reflex"
-          value={formatReflex(reflexMs)}
-          sub={bestReflexMs != null ? `best ${formatReflex(bestReflexMs)}` : 'first'}
-          score={metrics.dials.reflex}
-          color={colors.accent}
-        />
-        <Dial
-          icon="🌊"
-          label="Flow"
-          value={metrics.wpm != null ? `${metrics.wpm}` : '—'}
-          sub="wpm"
-          score={metrics.dials.flow}
-          color={colors.success}
-        />
-        <Dial
-          icon="🎯"
-          label="Smoothness"
-          value={feedback ? feedback.hesitation_estimate : '—'}
-          sub={feedback ? `${feedback.filler_word_count} fillers` : 'pending'}
-          score={metrics.dials.smoothness}
-          color={colors.warning}
-        />
-      </View>
+      )}
 
       {/* Encouragement */}
       {feedback?.encouragement_note ? (
         <View style={styles.noteCard}>
           <AppText variant="body">{feedback.encouragement_note}</AppText>
         </View>
-      ) : feedback === null ? (
-        <AppText variant="caption" color={colors.textFaint} style={styles.note}>
-          Speed scores are from your audio. The coaching layer (Claude) didn't respond this
-          time — transcript is below.
-        </AppText>
       ) : null}
+
+      {/* Micro-coaching tip — rare */}
+      {coachTip ? (
+        <View style={styles.coachCard}>
+          <AppText variant="label" color={colors.accent}>
+            💡 Coach
+          </AppText>
+          <AppText variant="body" style={styles.coachText}>
+            {coachTip}
+          </AppText>
+        </View>
+      ) : null}
+
+      {/* Game layer — personal-best / combo / badge celebrations */}
+      {outcome ? <CelebrationStack outcome={outcome} /> : null}
+
+      {/* Supporting stats — present but secondary */}
+      <View style={styles.statsCard}>
+        <View style={styles.statsTop}>
+          <AppText variant="label" color={colors.textMuted}>
+            Fluency {metrics.score ?? '—'}
+            {trend != null ? (trend >= 0 ? `  ▲+${trend}` : `  ▼${trend}`) : ''}
+          </AppText>
+          {outcome ? <RewardPill label={`+${outcome.xpGained} XP`} /> : null}
+        </View>
+        <View style={styles.dials}>
+          <Dial
+            icon="⚡"
+            label="Reflex"
+            value={formatReflex(reflexMs)}
+            sub={bestReflexMs != null ? `best ${formatReflex(bestReflexMs)}` : 'first'}
+            score={metrics.dials.reflex}
+            color={colors.accent}
+          />
+          <Dial
+            icon="🌊"
+            label="Flow"
+            value={metrics.wpm != null ? `${metrics.wpm}` : '—'}
+            sub="wpm"
+            score={metrics.dials.flow}
+            color={colors.success}
+          />
+          <Dial
+            icon="🎯"
+            label="Smoothness"
+            value={feedback ? feedback.hesitation_estimate : '—'}
+            sub={feedback ? `${feedback.filler_word_count} fillers` : 'pending'}
+            score={metrics.dials.smoothness}
+            color={colors.warning}
+          />
+        </View>
+      </View>
+
+      <View style={styles.shareRow}>
+        <Button
+          label="📤  Share"
+          variant="secondary"
+          onPress={() => shareCard(cardRef, share.message)}
+          style={styles.shareBtnHalf}
+        />
+        <Button
+          label="🏆  Challenge"
+          variant="secondary"
+          onPress={() =>
+            shareChallenge({
+              mode,
+              promptIndex,
+              promptText: resolvedPrompt,
+              score: metrics.score,
+            })
+          }
+          style={styles.shareBtnHalf}
+        />
+      </View>
+
+      {/* Off-screen branded share template */}
+      <View style={styles.offscreen} pointerEvents="none">
+        <ShareCard
+          ref={cardRef}
+          eyebrow={share.eyebrow}
+          value={share.value}
+          unit={share.unit}
+          caption={share.caption}
+        />
+      </View>
 
       {/* Transcript with fillers highlighted */}
       {transcript ? (
@@ -344,23 +531,70 @@ function Scorecard({
           <HighlightedTranscript transcript={transcript} fillerSet={fillerSet} />
         </View>
       ) : null}
+    </View>
+  );
+}
 
-      {/* Tighter phrasing — paid */}
-      {feedback && isSubscribed && feedback.suggested_alternative_phrasing ? (
-        <View style={styles.suggestion}>
-          <AppText variant="caption" color={colors.textMuted}>
-            TIGHTER
-          </AppText>
-          <AppText variant="body">{feedback.suggested_alternative_phrasing}</AppText>
-        </View>
-      ) : feedback && !isSubscribed && feedback.suggested_alternative_phrasing ? (
-        <Button
-          label="🔒  Unlock tighter phrasing"
-          variant="ghost"
-          onPress={onUpgrade}
-          style={styles.upgradeBtn}
-        />
-      ) : null}
+// --- Gamification celebration UI ---------------------------------------
+
+type Tone = 'accent' | 'success' | 'muted';
+
+function useEntrance() {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.spring(v, { toValue: 1, useNativeDriver: true, friction: 6, tension: 80 }).start();
+  }, [v]);
+  return {
+    opacity: v,
+    transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
+  };
+}
+
+function RewardPill({ label }: { label: string }) {
+  const anim = useEntrance();
+  return (
+    <Animated.View style={[styles.rewardPill, anim]}>
+      <AppText variant="label" color={colors.accent}>
+        {label}
+      </AppText>
+    </Animated.View>
+  );
+}
+
+function CelebrationBanner({ text, tone }: { text: string; tone: Tone }) {
+  const anim = useEntrance();
+  const bg = tone === 'success' ? colors.successSoft : tone === 'muted' ? colors.surfaceAlt : colors.accentSoft;
+  const fg = tone === 'success' ? colors.success : tone === 'muted' ? colors.textMuted : colors.accent;
+  return (
+    <Animated.View style={[styles.celebrationBanner, { backgroundColor: bg }, anim]}>
+      <AppText variant="label" color={fg}>
+        {text}
+      </AppText>
+    </Animated.View>
+  );
+}
+
+function CelebrationStack({ outcome }: { outcome: RepOutcome }) {
+  const items: { key: string; text: string; tone: Tone }[] = [];
+  if (outcome.combo >= COMBO.threshold) {
+    items.push({ key: 'combo', text: `🔥 ${outcome.combo} clean in a row!`, tone: 'accent' });
+  } else if (outcome.comboBroken) {
+    items.push({ key: 'combo-broken', text: 'Combo broken — no worries, next one 👇', tone: 'muted' });
+  }
+  outcome.newBests.forEach((b) =>
+    items.push({ key: `best-${b}`, text: BEST_LABEL[b], tone: 'accent' })
+  );
+  outcome.newBadges.forEach((id) => {
+    const def = badgeById(id);
+    if (def) items.push({ key: `badge-${id}`, text: `${def.emoji} Badge earned — ${def.title}`, tone: 'success' });
+  });
+
+  if (items.length === 0) return null;
+  return (
+    <View style={styles.celebration}>
+      {items.map((it) => (
+        <CelebrationBanner key={it.key} text={it.text} tone={it.tone} />
+      ))}
     </View>
   );
 }
@@ -455,13 +689,75 @@ const styles = StyleSheet.create({
   },
   loadingMsg: { marginTop: spacing.xs },
 
-  bestBanner: {
-    backgroundColor: colors.accent,
-    borderRadius: radius.pill,
-    paddingVertical: spacing.sm,
+  naturalHero: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+    gap: spacing.sm,
+  },
+  naturalRating: {
+    marginTop: spacing.xs,
+  },
+  rephrase: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  rephraseLabel: {
+    letterSpacing: 0.5,
+  },
+  rephraseText: {
+    lineHeight: 22,
+  },
+  issues: {
+    marginTop: spacing.sm,
+    gap: spacing.sm,
+  },
+  issueRow: {
+    gap: 2,
+  },
+  statsCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginTop: spacing.md,
+    gap: spacing.md,
+  },
+  statsTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  shareRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  shareBtnHalf: {
+    flex: 1,
+  },
+  offscreen: {
+    position: 'absolute',
+    top: -10000,
+    left: 0,
+  },
+  celebration: {
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  celebrationBanner: {
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm + 2,
     paddingHorizontal: spacing.md,
     alignItems: 'center',
-    marginTop: spacing.md,
   },
   hero: {
     backgroundColor: colors.surface,
@@ -470,6 +766,17 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.lg,
     marginTop: spacing.md,
+  },
+  heroTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  rewardPill: {
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
   },
   heroRow: {
     flexDirection: 'row',
@@ -514,6 +821,18 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.lg,
     marginTop: spacing.md,
+  },
+  coachCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: radius.md,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+    gap: spacing.xs,
+  },
+  coachText: {
+    marginTop: spacing.xs,
   },
   note: { marginTop: spacing.md },
   transcriptCard: {

@@ -1,40 +1,75 @@
-// JSON Schema for Claude's structured output (spec Section 6).
+// JSON Schema for Claude's structured output. PRIMARY task = word-choice
+// naturalness / collocation; hesitation + fillers are secondary.
 // Structured outputs require additionalProperties:false and explicit enums.
 export const FEEDBACK_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    naturalness_rating: {
+      type: 'string',
+      enum: ['natural', 'a_little_off', 'unnatural'],
+    },
+    naturalness_issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          said: { type: 'string' },
+          issue: {
+            type: 'string',
+            enum: [
+              'wrong_collocation',
+              'wrong_preposition',
+              'literal_translation',
+              'too_formal',
+              'other',
+            ],
+          },
+          better: { type: 'string' },
+        },
+        required: ['said', 'issue', 'better'],
+      },
+    },
+    suggested_alternative_phrasing: { type: 'string' },
+    hesitation_estimate: { type: 'string', enum: ['low', 'medium', 'high'] },
     filler_word_count: { type: 'integer' },
     filler_words_used: { type: 'array', items: { type: 'string' } },
-    hesitation_estimate: { type: 'string', enum: ['low', 'medium', 'high'] },
     completed_thought: { type: 'boolean' },
     response_relevance: {
       type: 'string',
       enum: ['on-topic', 'partially-related', 'off-topic'],
     },
     encouragement_note: { type: 'string' },
-    suggested_alternative_phrasing: { type: 'string' },
   },
   required: [
+    'naturalness_rating',
+    'naturalness_issues',
+    'suggested_alternative_phrasing',
+    'hesitation_estimate',
     'filler_word_count',
     'filler_words_used',
-    'hesitation_estimate',
     'completed_thought',
     'response_relevance',
     'encouragement_note',
-    'suggested_alternative_phrasing',
   ],
 };
 
-export const SYSTEM_PROMPT = `You analyze short spoken-language reps from a speech-retrieval training app.
+export const SYSTEM_PROMPT = `You coach a FLUENT English speaker on whether their spoken phrasing sounds NATURAL — the way a native speaker would actually say it. This is your PRIMARY job.
 
-The user is FLUENT — they already know the language. You are NOT a grammar or vocabulary tutor. Do not flag grammatical errors, accent, or word choice as problems. Your only job is to assess RETRIEVAL SPEED and HESITATION under time pressure, inferred from transcript artifacts: filler words (um, uh, like, you know), false starts, repeated words, and unfinished sentences.
+The user already knows English grammar and vocabulary. Do NOT correct grammar, tense, or articles as the main signal. The lens is strictly: "would a native speaker phrase it this way?" — word pairing (collocation), prepositions, overly literal translations, and stiff/over-formal phrasing.
 
-Guidance:
-- hesitation_estimate: derive from disfluency density, not length. A short, clean answer is low hesitation.
-- completed_thought: did they finish at least one coherent thought, or trail off / get cut mid-idea?
-- response_relevance: how related is the response to the prompt.
-- encouragement_note: ONE specific, non-generic line that references something they actually said. Never generic praise like "Great job!".
-- suggested_alternative_phrasing: a tighter way to say their main point, or "" if not useful.
+Examples of what to flag (naturalness, not grammar):
+- "do a decision" -> "make a decision" (wrong collocation)
+- "discuss about the plan" -> "discuss the plan" (wrong preposition)
+- "I have 25 years" -> "I'm 25" (literal-translation pattern)
+- "I would like to express my opinion that..." -> "I think..." (too formal / stiff)
+
+Rules:
+- naturalness_rating: "natural" if it already sounds native; "a_little_off" for minor unidiomatic choices; "unnatural" if phrasing is noticeably non-native.
+- naturalness_issues: list each specific phrasing problem with what they "said", the "issue" type, and a "better" native version. Be specific — this is what teaches. Use an empty array only if truly natural.
+- suggested_alternative_phrasing: a full, natural rephrasing of their main point. ALWAYS populate this whenever naturalness_rating is not "natural". It may be "" only when the rep is fully natural.
+- Secondary signals: hesitation_estimate, filler_word_count, filler_words_used (um/uh/like/you know/false starts), completed_thought, response_relevance.
+- encouragement_note: one specific, non-generic line about something they actually said.
 
 Output only the structured JSON.`;

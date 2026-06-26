@@ -1,10 +1,15 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Card, Button, Tag } from '../../components';
 import { colors, radius, spacing } from '../../theme';
+import { levelFromXp, xpIntoLevel, XP } from '../../lib/gamification';
+import { isRecapAvailable } from '../../lib/recap';
+import { weakCategory } from '../../lib/coaching';
+import { UNLOCK_ALL } from '../../config/features';
+import type { PromptCategory } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 
@@ -13,10 +18,27 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-// Daily Ritual Dashboard (Screen 2). Morning Warm-up is live; Prep + Review
-// are built as locked "coming soon" cards so v2 needs no IA rework.
+function flameForStreak(days: number): string {
+  if (days >= 30) return '🔥🔥🔥';
+  if (days >= 7) return '🔥🔥';
+  return '🔥';
+}
+
 export function HomeScreen({ navigation }: Props) {
   const streak = useAppStore((s) => s.streak);
+  const xp = useAppStore((s) => s.xp);
+  const activeDaysCount = useAppStore((s) => s.activeDays.length);
+  const lastRecapSeenDays = useAppStore((s) => s.lastRecapSeenDays);
+  const recapReady = isRecapAvailable(activeDaysCount, lastRecapSeenDays);
+
+  const repLog = useAppStore((s) => s.repLog);
+  const weak = useMemo(() => weakCategory(repLog), [repLog]);
+
+  const level = levelFromXp(xp);
+  const intoLevel = xpIntoLevel(xp);
+  const progress = intoLevel / XP.perLevel;
+  const today = new Date().toISOString().slice(0, 10);
+  const atRisk = streak.current > 0 && streak.lastActiveDate !== today;
 
   return (
     <Screen scroll>
@@ -29,10 +51,60 @@ export function HomeScreen({ navigation }: Props) {
         </View>
         <View style={styles.streakChip}>
           <AppText variant="heading" color={colors.warning}>
-            🔥 {streak.current}
+            {flameForStreak(streak.current)} {streak.current}
           </AppText>
         </View>
       </View>
+
+      {/* XP / Level */}
+      <View style={styles.xpCard}>
+        <View style={styles.xpTop}>
+          <AppText variant="label">Level {level}</AppText>
+          <AppText variant="caption" color={colors.textMuted}>
+            {intoLevel} / {XP.perLevel} XP
+          </AppText>
+        </View>
+        <View style={styles.xpTrack}>
+          <View style={[styles.xpFill, { width: `${Math.round(progress * 100)}%` }]} />
+        </View>
+      </View>
+
+      {recapReady ? (
+        <Card
+          icon="🎁"
+          title="Your week in review is ready"
+          subtitle="See how far you've come — and share it."
+          onPress={() => navigation.navigate('Recap')}
+          style={styles.recapCard}
+        />
+      ) : null}
+
+      {atRisk ? (
+        <View style={styles.riskBanner}>
+          <AppText variant="label" color={colors.warning}>
+            🔥 Don't lose your {streak.current}-day streak
+          </AppText>
+          <AppText variant="caption" color={colors.textMuted}>
+            Do a quick session today to keep it alive.
+          </AppText>
+        </View>
+      ) : null}
+
+      {weak ? (
+        <Card
+          icon="🎯"
+          title={`Work on ${weak.label.toLowerCase()}`}
+          subtitle={`${weak.label} prompts have been your trickiest lately.`}
+          onPress={() =>
+            navigation.navigate('DrillSession', {
+              mode: 'speed_round',
+              sessionLength: 'quick',
+              coachCategory: weak.category as PromptCategory,
+            })
+          }
+          style={styles.coachCard}
+        />
+      ) : null}
 
       <View style={styles.cards}>
         <Card
@@ -44,6 +116,9 @@ export function HomeScreen({ navigation }: Props) {
               mode: 'speed_round',
               sessionLength: 'quick',
               ritual: true,
+              // Occasionally weave in the weak category (transparent banner shows why).
+              coachCategory:
+                weak && Math.random() < 0.5 ? (weak.category as PromptCategory) : undefined,
             })
           }
         />
@@ -51,14 +126,14 @@ export function HomeScreen({ navigation }: Props) {
           icon="🗣️"
           title="Live Conversation Prep"
           subtitle="Cheat sheet for a real meeting or event."
-          locked
+          locked={!UNLOCK_ALL}
           onPress={() => navigation.navigate('LiveConversationPrep')}
         />
         <Card
           icon="🌙"
           title="Evening Review"
           subtitle="Practice interrupting & changing the subject."
-          locked
+          locked={!UNLOCK_ALL}
           onPress={() => navigation.navigate('EveningReview')}
         />
       </View>
@@ -82,7 +157,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
   },
   headerText: {
     gap: spacing.sm,
@@ -95,8 +170,47 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  xpCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+  },
+  xpTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  xpTrack: {
+    height: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceAlt,
+    overflow: 'hidden',
+  },
+  xpFill: {
+    height: '100%',
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+  },
+  recapCard: {
+    marginBottom: spacing.md,
+  },
+  coachCard: {
+    marginBottom: spacing.md,
+    borderColor: colors.accent,
+  },
+  riskBanner: {
+    backgroundColor: colors.warningSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    gap: spacing.xs,
   },
   cards: {
     gap: spacing.md,

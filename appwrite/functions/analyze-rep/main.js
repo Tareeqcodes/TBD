@@ -98,9 +98,10 @@ async function gradeRep({ transcript, mode, promptText }) {
     model: 'claude-opus-4-8',
     max_tokens: 1024,
     system: SYSTEM_PROMPT,
-    // Simple, latency-sensitive classification — low effort, no extended thinking.
+    // Naturalness/collocation judgment is subtler than the old classification —
+    // medium effort improves it; still no extended thinking (latency).
     output_config: {
-      effort: 'low',
+      effort: 'medium',
       format: { type: 'json_schema', schema: FEEDBACK_SCHEMA },
     },
     messages: [{ role: 'user', content: userPrompt }],

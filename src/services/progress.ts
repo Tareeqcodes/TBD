@@ -1,7 +1,7 @@
 import { Permission, Role } from 'react-native-appwrite';
 import { databases } from '../lib/appwrite';
 import { appwriteConfig, isProgressSyncConfigured } from '../config/env';
-import { useAppStore, type StreakState } from '../store/useAppStore';
+import { useAppStore, type StreakState, type GamificationSnapshot } from '../store/useAppStore';
 
 // Cloud backup of progress, keyed by the (anonymous) userId. One document per
 // user, document id = userId for O(1) upsert. Local persistence stays the
@@ -12,7 +12,19 @@ export interface ProgressSnapshot {
   bestReflexMs: number | null;
   scoreHistory: number[];
   activeDays: string[];
+  gamification: GamificationSnapshot;
 }
+
+const EMPTY_GAMIFICATION: GamificationSnapshot = {
+  xp: 0,
+  badges: [],
+  bestFluencyScore: null,
+  bestCombo: 0,
+  quickReps: 0,
+  cleanFillerStreak: 0,
+  reflexHistory: [],
+  totalReps: 0,
+};
 
 const { progressDatabaseId: DB, progressCollectionId: COL } = appwriteConfig;
 
@@ -29,6 +41,9 @@ export async function loadProgress(userId: string): Promise<ProgressSnapshot | n
       bestReflexMs: doc.bestReflexMs ?? null,
       scoreHistory: doc.scoreHistory ? JSON.parse(doc.scoreHistory) : [],
       activeDays: doc.activeDays ? JSON.parse(doc.activeDays) : [],
+      gamification: doc.gamification
+        ? { ...EMPTY_GAMIFICATION, ...JSON.parse(doc.gamification) }
+        : EMPTY_GAMIFICATION,
     };
   } catch {
     return null; // 404 (no doc yet) or offline
@@ -45,6 +60,7 @@ export async function saveProgress(userId: string, p: ProgressSnapshot): Promise
     bestReflexMs: p.bestReflexMs,
     scoreHistory: JSON.stringify(p.scoreHistory),
     activeDays: JSON.stringify(p.activeDays),
+    gamification: JSON.stringify(p.gamification),
   };
   try {
     await databases.updateDocument(DB, COL, userId, data);
@@ -64,6 +80,21 @@ export async function saveProgress(userId: string, p: ProgressSnapshot): Promise
 
 const minNullable = (a: number | null, b: number | null) =>
   a == null ? b : b == null ? a : Math.min(a, b);
+const maxNullable = (a: number | null, b: number | null) =>
+  a == null ? b : b == null ? a : Math.max(a, b);
+
+function mergeGamification(a: GamificationSnapshot, b: GamificationSnapshot): GamificationSnapshot {
+  return {
+    xp: Math.max(a.xp, b.xp),
+    badges: Array.from(new Set([...a.badges, ...b.badges])),
+    bestFluencyScore: maxNullable(a.bestFluencyScore, b.bestFluencyScore),
+    bestCombo: Math.max(a.bestCombo, b.bestCombo),
+    quickReps: Math.max(a.quickReps, b.quickReps),
+    cleanFillerStreak: Math.max(a.cleanFillerStreak, b.cleanFillerStreak),
+    reflexHistory: a.reflexHistory.length >= b.reflexHistory.length ? a.reflexHistory : b.reflexHistory,
+    totalReps: Math.max(a.totalReps, b.totalReps),
+  };
+}
 
 /** Merge so neither offline-local nor cloud progress is ever lost. */
 export function mergeProgress(local: ProgressSnapshot, cloud: ProgressSnapshot): ProgressSnapshot {
@@ -81,8 +112,8 @@ export function mergeProgress(local: ProgressSnapshot, cloud: ProgressSnapshot):
       local.scoreHistory.length >= cloud.scoreHistory.length
         ? local.scoreHistory
         : cloud.scoreHistory,
-    // Union of practiced days, so neither side loses heatmap history.
     activeDays: Array.from(new Set([...local.activeDays, ...cloud.activeDays])).sort(),
+    gamification: mergeGamification(local.gamification, cloud.gamification),
   };
 }
 
@@ -94,22 +125,39 @@ export function startProgressSync(userId: string): void {
   if (syncing || !isProgressSyncConfigured) return;
   syncing = true;
   useAppStore.subscribe((state, prev) => {
-    if (
-      state.streak === prev.streak &&
-      state.bestReflexMs === prev.bestReflexMs &&
-      state.scoreHistory === prev.scoreHistory &&
-      state.activeDays === prev.activeDays
-    ) {
-      return;
-    }
+    const changed =
+      state.streak !== prev.streak ||
+      state.bestReflexMs !== prev.bestReflexMs ||
+      state.scoreHistory !== prev.scoreHistory ||
+      state.activeDays !== prev.activeDays ||
+      state.xp !== prev.xp ||
+      state.badges !== prev.badges ||
+      state.bestFluencyScore !== prev.bestFluencyScore ||
+      state.bestCombo !== prev.bestCombo;
+    if (!changed) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      saveProgress(userId, {
-        streak: state.streak,
-        bestReflexMs: state.bestReflexMs,
-        scoreHistory: state.scoreHistory,
-        activeDays: state.activeDays,
-      });
+      saveProgress(userId, snapshotFromState());
     }, 1500);
   });
+}
+
+function snapshotFromState(): ProgressSnapshot {
+  const s = useAppStore.getState();
+  return {
+    streak: s.streak,
+    bestReflexMs: s.bestReflexMs,
+    scoreHistory: s.scoreHistory,
+    activeDays: s.activeDays,
+    gamification: {
+      xp: s.xp,
+      badges: s.badges,
+      bestFluencyScore: s.bestFluencyScore,
+      bestCombo: s.bestCombo,
+      quickReps: s.quickReps,
+      cleanFillerStreak: s.cleanFillerStreak,
+      reflexHistory: s.reflexHistory,
+      totalReps: s.totalReps,
+    },
+  };
 }
