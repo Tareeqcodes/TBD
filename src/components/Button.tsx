@@ -21,6 +21,9 @@ export function Button({ label, onPress, variant = 'primary', disabled, icon, st
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         styles.base,
         variant === 'primary' && styles.primary,

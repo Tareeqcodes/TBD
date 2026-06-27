@@ -12,6 +12,7 @@ import { Screen, AppText, Button, Tag } from '../components';
 import { colors, radius, spacing } from '../theme';
 import { naturalnessLabel } from '../lib/metrics';
 import { useAppStore } from '../store/useAppStore';
+import { logEvent } from '../services/analytics';
 import {
   openingLine,
   converseTurn,
@@ -65,6 +66,7 @@ export function RehearsalScreen({ route, navigation }: Props) {
   // Opening line on mount.
   useEffect(() => {
     let cancelled = false;
+    logEvent('rehearsal_started', { scenario });
     (async () => {
       const line = await openingLine(scenario);
       if (cancelled) return;
@@ -188,6 +190,9 @@ export function RehearsalScreen({ route, navigation }: Props) {
             <Pressable
               onPress={onMicPress}
               disabled={phase === 'thinking' || phase === 'opening'}
+              accessibilityRole="button"
+              accessibilityLabel={phase === 'recording' ? 'Stop and send your reply' : 'Tap to reply'}
+              accessibilityState={{ disabled: phase === 'thinking' || phase === 'opening' }}
               style={[
                 styles.mic,
                 phase === 'recording' && styles.micRecording,

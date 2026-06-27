@@ -8,6 +8,8 @@ node_modules/
 dist/
 web-build/
 expo-env.d.ts
+docs/
+
 
 # Native
 .kotlin/
@@ -30,8 +32,14 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# env / secrets — never commit API keys (OpenAI / Anthropic / Appwrite)
+.env
+.env.*
+!.env.example
+*.local
+
+# Appwrite function dependencies (installed at deploy time)
+appwrite/functions/*/node_modules/
 
 # typescript
 *.tsbuildinfo

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
+import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing } from '../../theme';
@@ -13,6 +14,7 @@ import {
   PROMPTS_PER_SESSION,
 } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
+import { logEvent } from '../../services/analytics';
 import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
 import type { RootStackParamList } from '../../navigation/types';
 
@@ -35,6 +37,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     route.params;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const dailyPrompts = useAppStore((s) => s.dailyPrompts);
+  const ttsEnabled = useAppStore((s) => s.ttsEnabled);
 
   // Prompt source priority: explicit custom list (rehearse / evening review) >
   // coaching category > today's generated morning prompts (ritual) > seed pool.
@@ -63,7 +66,10 @@ export function DrillSessionScreen({ route, navigation }: Props) {
 
   // Reset the per-session score/reflex buffer at the start of a session.
   useEffect(() => {
-    if (promptIndex === 0) useAppStore.getState().startSession();
+    if (promptIndex === 0) {
+      useAppStore.getState().startSession();
+      logEvent('session_started', { mode, sessionLength, ritual: !!ritual, total });
+    }
   }, [promptIndex]);
 
   const onComplete = useCallback(
@@ -91,6 +97,22 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     maxRecordingSeconds,
     onComplete,
   });
+
+  // Read the prompt aloud during the countdown (if enabled). Stop the moment
+  // recording starts so it never talks over the user, and on unmount.
+  useEffect(() => {
+    if (!ttsEnabled) return;
+    if (phase === 'countdown') {
+      Speech.stop();
+      Speech.speak(promptText, { rate: 0.98 });
+    } else if (phase === 'recording') {
+      Speech.stop();
+    }
+  }, [phase, ttsEnabled, promptText]);
+
+  useEffect(() => () => {
+    Speech.stop();
+  }, []);
 
   // --- Mic permission denied (Section 14 error state) -------------------
   if (phase === 'denied') {

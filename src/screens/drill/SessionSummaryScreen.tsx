@@ -10,6 +10,7 @@ import { ShareCard } from '../../components/ShareCard';
 import { shareCard } from '../../lib/share';
 import { APP_NAME } from '../../constants/brand';
 import { useAppStore, type SessionOutcome } from '../../store/useAppStore';
+import { logEvent } from '../../services/analytics';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SessionSummary'>;
@@ -37,7 +38,15 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
   // Apply the daily streak + session badges exactly once.
   const [outcome, setOutcome] = useState<SessionOutcome | null>(null);
   useEffect(() => {
-    setOutcome(useAppStore.getState().registerSessionCompleted());
+    const o = useAppStore.getState().registerSessionCompleted();
+    setOutcome(o);
+    logEvent('session_completed', {
+      reps: repsCompleted,
+      avgScore: stats.avgScore,
+      bestReflexMs: stats.bestReflex,
+      issues: stats.issues,
+      streak: useAppStore.getState().streak.current,
+    });
   }, []);
 
   const streak = useAppStore((s) => s.streak);

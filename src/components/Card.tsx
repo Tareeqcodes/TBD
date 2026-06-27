@@ -18,6 +18,10 @@ export function Card({ title, subtitle, icon, locked, onPress, style }: CardProp
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
+      accessibilityHint={locked ? 'Locked' : undefined}
+      accessibilityState={{ disabled: !onPress }}
       style={({ pressed }) => [
         styles.card,
         locked && styles.locked,

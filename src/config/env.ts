@@ -15,6 +15,8 @@ export const appwriteConfig = {
   // Cloud progress backup (optional — local persistence works without it).
   progressDatabaseId: extra.appwriteProgressDatabaseId ?? '',
   progressCollectionId: extra.appwriteProgressCollectionId ?? '',
+  // Product analytics events (optional — same database as progress).
+  eventsCollectionId: extra.appwriteEventsCollectionId ?? '',
 };
 
 /** True once the placeholders in app.json have been filled with real IDs. */
@@ -25,3 +27,7 @@ export const isAppwriteConfigured =
 export const isProgressSyncConfigured =
   filled(appwriteConfig.progressDatabaseId) &&
   filled(appwriteConfig.progressCollectionId);
+
+/** True once the analytics events collection is configured. */
+export const isAnalyticsConfigured =
+  filled(appwriteConfig.progressDatabaseId) && filled(appwriteConfig.eventsCollectionId);

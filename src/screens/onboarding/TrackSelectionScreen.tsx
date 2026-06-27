@@ -4,6 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Card } from '../../components';
 import { colors, spacing } from '../../theme';
 import { useAppStore, type Track } from '../../store/useAppStore';
+import { logEvent } from '../../services/analytics';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'TrackSelection'>;
@@ -15,6 +16,7 @@ export function TrackSelectionScreen({ navigation }: Props) {
 
   const choose = (track: Track) => {
     setTrack(track);
+    logEvent('onboarding_completed', { track });
     completeOnboarding(); // → swaps Root navigator to the main tabs
   };
 

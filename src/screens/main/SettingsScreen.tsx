@@ -3,6 +3,16 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Screen, AppText, Button } from '../../components';
 import { colors, radius, spacing } from '../../theme';
 import { useAppStore } from '../../store/useAppStore';
+import { syncDailyReminder } from '../../services/notifications';
+
+// Daily-reminder presets (value = "HH:mm", null = off).
+const REMINDER_OPTIONS: { label: string; value: string | null }[] = [
+  { label: 'Off', value: null },
+  { label: 'Morning', value: '08:00' },
+  { label: 'Midday', value: '12:30' },
+  { label: 'Evening', value: '18:00' },
+  { label: 'Night', value: '20:30' },
+];
 
 // Screen 9. Track framing, countdown duration (2–5s), notifications.
 export function SettingsScreen() {
@@ -12,7 +22,14 @@ export function SettingsScreen() {
   const setCountdownSeconds = useAppStore((s) => s.setCountdownSeconds);
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
   const toggleTts = useAppStore((s) => s.toggleTts);
+  const dailyReminderTime = useAppStore((s) => s.dailyReminderTime);
+  const setDailyReminderTime = useAppStore((s) => s.setDailyReminderTime);
   const resetOnboarding = useAppStore((s) => s.resetOnboarding);
+
+  const onPickReminder = (value: string | null) => {
+    setDailyReminderTime(value);
+    syncDailyReminder(value);
+  };
 
   return (
     <Screen scroll>
@@ -41,6 +58,9 @@ export function SettingsScreen() {
               <Pressable
                 key={n}
                 onPress={() => setCountdownSeconds(n)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${n} second countdown`}
                 style={[styles.segmentItem, active && styles.segmentItemActive]}
               >
                 <AppText
@@ -57,8 +77,41 @@ export function SettingsScreen() {
 
       <Section label="PROMPTS">
         <Row label="Read prompts aloud (TTS)">
-          <Switch value={ttsEnabled} onValueChange={toggleTts} />
+          <Switch
+            value={ttsEnabled}
+            onValueChange={toggleTts}
+            accessibilityLabel="Read prompts aloud"
+          />
         </Row>
+      </Section>
+
+      <Section label="DAILY REMINDER">
+        <View style={styles.segment}>
+          {REMINDER_OPTIONS.map((opt) => {
+            const active = dailyReminderTime === opt.value;
+            return (
+              <Pressable
+                key={opt.label}
+                onPress={() => onPickReminder(opt.value)}
+                style={[styles.segmentItem, active && styles.segmentItemActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={
+                  opt.value ? `Remind me in the ${opt.label.toLowerCase()}` : 'Reminders off'
+                }
+              >
+                <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
+                  {opt.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+        <AppText variant="caption" color={colors.textFaint} style={styles.reminderHint}>
+          {dailyReminderTime
+            ? `We'll nudge you daily at ${dailyReminderTime}.`
+            : 'A daily nudge is the easiest way to keep your streak alive.'}
+        </AppText>
       </Section>
 
       <View style={styles.dev}>
@@ -129,6 +182,10 @@ const styles = StyleSheet.create({
   },
   segmentItemActive: {
     backgroundColor: colors.accent,
+  },
+  reminderHint: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
   },
   dev: {
     marginTop: spacing.xxl,

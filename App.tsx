@@ -11,11 +11,24 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import * as Notifications from 'expo-notifications';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
 import { ensureSession } from './src/services/session';
 import { loadProgress, saveProgress, mergeProgress, startProgressSync } from './src/services/progress';
+import { syncDailyReminder } from './src/services/notifications';
+import { logEvent } from './src/services/analytics';
 import { colors } from './src/theme';
+
+// Show reminders even if the app is foregrounded.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  }),
+});
 
 const navTheme: Theme = {
   ...DefaultTheme,
@@ -47,6 +60,13 @@ export default function App() {
     return unsub;
   }, []);
 
+  // Re-apply the daily reminder schedule once settings are loaded (covers a
+  // reboot/reinstall where the OS cleared scheduled notifications).
+  useEffect(() => {
+    if (!hydrated) return;
+    syncDailyReminder(useAppStore.getState().dailyReminderTime);
+  }, [hydrated]);
+
   // Once local state is loaded: get a silent anonymous identity, then reconcile
   // local progress with the cloud (so nothing is lost), and keep them in sync.
   useEffect(() => {
@@ -57,6 +77,7 @@ export default function App() {
       if (cancelled || !userId) return;
       const store = useAppStore.getState();
       store.setUserId(userId);
+      logEvent('app_open');
 
       const local = {
         streak: store.streak,

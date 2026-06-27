@@ -10,6 +10,7 @@ import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
 import { ensureDailyPrompts } from '../../services/dailyPrompts';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
+import { logEvent } from '../../services/analytics';
 import { UNLOCK_ALL } from '../../config/features';
 import type { PromptCategory } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
@@ -114,29 +115,36 @@ export function HomeScreen({ navigation }: Props) {
           icon="sunrise"
           title="Morning Warm-up"
           subtitle="3 Speed Rounds, back to back."
-          onPress={() =>
+          onPress={() => {
+            logEvent('home_card_tapped', { card: 'morning_warmup' });
             navigation.navigate('DrillSession', {
               mode: 'speed_round',
               sessionLength: 'quick',
               ritual: true,
               coachCategory:
                 weak && Math.random() < 0.5 ? (weak.category as PromptCategory) : undefined,
-            })
-          }
+            });
+          }}
         />
         <Card
           icon="message-circle"
           title="Live Conversation Prep"
           subtitle="Cheat sheet + a live rehearsal coach."
           locked={!UNLOCK_ALL}
-          onPress={() => navigation.navigate('LiveConversationPrep')}
+          onPress={() => {
+            logEvent('home_card_tapped', { card: 'live_prep' });
+            navigation.navigate('LiveConversationPrep');
+          }}
         />
         <Card
           icon="moon"
           title="Evening Review"
           subtitle="React to conversational curveballs."
           locked={!UNLOCK_ALL}
-          onPress={() => navigation.navigate('EveningReview')}
+          onPress={() => {
+            logEvent('home_card_tapped', { card: 'evening_review' });
+            navigation.navigate('EveningReview');
+          }}
         />
       </View>
 
@@ -144,7 +152,10 @@ export function HomeScreen({ navigation }: Props) {
         label="Ad-hoc practice"
         variant="secondary"
         icon="mic"
-        onPress={() => navigation.navigate('ModePicker')}
+        onPress={() => {
+          logEvent('home_card_tapped', { card: 'adhoc' });
+          navigation.navigate('ModePicker');
+        }}
         style={styles.adhoc}
       />
     </Screen>

@@ -11,6 +11,7 @@ import { colors, radius, shadows, spacing, typography } from '../../theme';
 import { useAppStore, type RepOutcome } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import { persistRecording } from '../../services/audioRetention';
+import { logEvent } from '../../services/analytics';
 import {
   reflexScore,
   flowWpm,
@@ -166,7 +167,10 @@ export function FeedbackScreen({ route, navigation }: Props) {
       promptText,
       userId: useAppStore.getState().userId,
       subscribed: entitled(useAppStore.getState().isSubscribed, 'unlimited_reps'),
-    }).then((result) => setState({ kind: 'analysis', result }));
+    }).then((result) => {
+      setState({ kind: 'analysis', result });
+      if (result.status === 'rep_limit') logEvent('paywall_hit', { source: 'rep_cap' });
+    });
   }, [audioUri, mode, promptIndex]);
 
   useEffect(() => {
@@ -400,6 +404,14 @@ function Scorecard({
         audioUri: durableUri,
       });
       setOutcome(result);
+      logEvent('rep_completed', {
+        mode,
+        category,
+        score: metrics.score,
+        reflexMs,
+        naturalness: feedback?.naturalness_rating ?? null,
+        issues: feedback?.naturalness_issues?.length ?? 0,
+      });
       // Rare, cooldown-gated micro-coaching tip (Phase 3.4).
       setCoachTip(store.consumeCoachTip());
     })();
