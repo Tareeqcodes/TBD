@@ -21,5 +21,6 @@ export { SessionSummaryScreen } from './drill/SessionSummaryScreen';
 export { LiveConversationPrepScreen } from './locked/LiveConversationPrepScreen';
 export { EveningReviewScreen } from './locked/EveningReviewScreen';
 export { RecapScreen } from './RecapScreen';
+export { RehearsalScreen } from './RehearsalScreen';
 export { BeforeAfterScreen } from './BeforeAfterScreen';
 export { PaywallScreen } from './PaywallScreen';

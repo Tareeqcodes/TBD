@@ -44,6 +44,35 @@ export default async ({ req, res, log, error }) => {
     }
   }
 
+  // --- Action: one turn of the live rehearsal partner (audio optional) ---
+  if (body.action === 'converse') {
+    try {
+      const result = await converse(
+        body.scenario || 'a casual conversation',
+        Array.isArray(body.history) ? body.history : [],
+        body.audioBase64 || null
+      );
+      return res.json({ status: 'ok', ...result });
+    } catch (e) {
+      error(`Converse failed: ${e.message}`);
+      return res.json({ status: 'error', message: 'Could not continue the conversation.' });
+    }
+  }
+
+  // --- Action: end-of-rehearsal naturalness debrief (no audio) ---
+  if (body.action === 'debrief_conversation') {
+    try {
+      const debrief = await debriefConversation(
+        body.scenario || '',
+        Array.isArray(body.userLines) ? body.userLines : []
+      );
+      return res.json({ status: 'ok', ...debrief });
+    } catch (e) {
+      error(`Debrief failed: ${e.message}`);
+      return res.json({ status: 'error', message: 'Could not build the debrief.' });
+    }
+  }
+
   const { audioBase64, mimeType, mode, promptText, userId, subscribed } = body;
   if (!audioBase64) {
     return res.json({ status: 'error', message: 'Missing audio.' });
@@ -215,6 +244,122 @@ Everything must sound like how a native speaker would actually phrase it. Keep e
     followups: Array.isArray(parsed.followups) ? parsed.followups : [],
     phrases: Array.isArray(parsed.phrases) ? parsed.phrases : [],
   };
+}
+
+const CONVERSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    reply: { type: 'string' }, // in-character line
+    coach_note: { type: 'string' }, // "" unless a real naturalness issue
+    better: { type: 'string' }, // "" unless coaching
+    done: { type: 'boolean' }, // conversation reached a natural end
+  },
+  required: ['reply', 'coach_note', 'better', 'done'],
+};
+
+// One turn of the live rehearsal partner: transcribe the user's spoken reply,
+// respond IN CHARACTER, and (only on a real naturalness issue) add a coach note.
+async function converse(scenario, history, audioBase64) {
+  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+  let userTranscript = '';
+  if (audioBase64) {
+    const buf = Buffer.from(audioBase64, 'base64');
+    userTranscript = await transcribe(buf, 'audio/m4a');
+  }
+
+  const messages = [];
+  for (const h of history) {
+    messages.push({ role: h.role === 'user' ? 'user' : 'assistant', content: String(h.text || '') });
+  }
+  messages.push({
+    role: 'user',
+    content: audioBase64
+      ? userTranscript || '(no audible reply)'
+      : '(Start the conversation with your opening line.)',
+  });
+
+  const system = `You are role-playing the OTHER PERSON in this scenario, helping a fluent English learner rehearse a real upcoming conversation.
+
+Scenario: ${scenario}
+
+Each turn:
+1) Reply IN CHARACTER as that person — natural, realistic, 1–2 sentences. Move the conversation forward; sometimes ask a question.
+2) Quietly act as a naturalness coach. ONLY if the user's latest line had a real naturalness / word-pairing issue (collocation, preposition, literal translation, stiff phrasing — NOT grammar nitpicks), set coach_note to a short, friendly tip and better to the natural rephrase. If their English already sounded natural, set BOTH coach_note and better to "" — do not invent issues, stay out of the way.
+3) Set done=true only once the conversation has reached a natural ending.
+
+For your opening line, coach_note and better are "".
+
+Return only the JSON.`;
+
+  const message = await anthropic.messages.create({
+    model: 'claude-opus-4-8',
+    max_tokens: 512,
+    system,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: CONVERSE_SCHEMA } },
+    messages,
+  });
+  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const parsed = JSON.parse(text);
+  return {
+    user_transcript: userTranscript,
+    reply: parsed.reply || '',
+    coach_note: parsed.coach_note || '',
+    better: parsed.better || '',
+    done: !!parsed.done,
+  };
+}
+
+const DEBRIEF_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    naturalness_rating: { type: 'string', enum: ['natural', 'a_little_off', 'unnatural'] },
+    moments: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          said: { type: 'string' },
+          issue: { type: 'string' },
+          better: { type: 'string' },
+        },
+        required: ['said', 'issue', 'better'],
+      },
+    },
+    summary: { type: 'string' },
+    encouragement: { type: 'string' },
+  },
+  required: ['naturalness_rating', 'moments', 'summary', 'encouragement'],
+};
+
+// End-of-rehearsal debrief — the naturalness engine aggregated over the user's
+// whole conversation.
+async function debriefConversation(scenario, userLines) {
+  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const numbered = userLines.map((l, i) => `${i + 1}. ${l}`).join('\n');
+  const system = `You debrief a fluent English learner after a rehearsal conversation. Lens = NATURALNESS / word-choice (collocation, prepositions, literal translations, stiff/over-formal phrasing), NOT grammar.
+
+Scenario: ${scenario}
+
+Given the user's lines (numbered), produce:
+- naturalness_rating: overall across the whole conversation.
+- moments: the few most useful specific fixes — what they "said", the "issue" type, and a "better" native version. Empty array if everything was natural.
+- summary: 1–2 sentences, honest, not over-flattering.
+- encouragement: one specific, warm line.
+
+Return only the JSON.`;
+  const message = await anthropic.messages.create({
+    model: 'claude-opus-4-8',
+    max_tokens: 1024,
+    system,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: DEBRIEF_SCHEMA } },
+    messages: [{ role: 'user', content: `The user's lines:\n${numbered || '(none)'}` }],
+  });
+  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  return JSON.parse(text);
 }
 
 // Returns true when the user is over the free daily cap. No-ops unless the

@@ -12,6 +12,7 @@ import {
   LiveConversationPrepScreen,
   EveningReviewScreen,
   RecapScreen,
+  RehearsalScreen,
   BeforeAfterScreen,
   PaywallScreen,
 } from '../screens';
@@ -73,6 +74,7 @@ export function RootNavigator() {
             component={EveningReviewScreen}
             options={darkHeader}
           />
+          <Stack.Screen name="Rehearsal" component={RehearsalScreen} options={darkHeader} />
 
           <Stack.Screen
             name="Recap"

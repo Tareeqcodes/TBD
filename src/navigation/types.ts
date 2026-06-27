@@ -73,6 +73,7 @@ export type RootStackParamList = {
   // Daily-ritual cards that are stubbed/locked in v1.
   LiveConversationPrep: undefined;
   EveningReview: undefined;
+  Rehearsal: { scenario: string };
 
   Recap: undefined;
   BeforeAfter: undefined;

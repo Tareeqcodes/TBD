@@ -87,6 +87,13 @@ export function LiveConversationPrepScreen({ navigation }: Props) {
         disabled={!scenario || loading}
         style={styles.buildBtn}
       />
+      <Button
+        label="🎙  Rehearse with a live coach"
+        variant="secondary"
+        onPress={() => scenario && navigation.navigate('Rehearsal', { scenario })}
+        disabled={!scenario}
+        style={styles.coachBtn}
+      />
 
       {loading ? (
         <View style={styles.loading}>
@@ -155,6 +162,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   buildBtn: { marginTop: spacing.md },
+  coachBtn: { marginTop: spacing.sm },
   loading: { marginTop: spacing.lg, alignItems: 'center' },
   section: {
     marginTop: spacing.lg,
