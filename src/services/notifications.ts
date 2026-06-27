@@ -1,10 +1,35 @@
-import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 // Daily local reminder so the speaking habit actually sticks. Everything here
 // is local (no push server) — one repeating daily notification at the user's
-// chosen time. Expo Go has limited notification support on Android; this is
-// fully functional in a dev/production build.
+// chosen time.
+//
+// IMPORTANT: expo-notifications throws at IMPORT time inside Expo Go (SDK 53+
+// removed remote-notification support, and the module auto-registers a push
+// listener on load). So we must NEVER statically import it — we lazy-`require`
+// it only in a real dev/production build. In Expo Go everything here no-ops.
+
+const isExpoGo = Constants.executionEnvironment === 'storeClient';
+
+// Loaded lazily so the module is never evaluated under Expo Go.
+type NotificationsModule = typeof import('expo-notifications');
+let cached: NotificationsModule | null = null;
+
+function getNotifications(): NotificationsModule | null {
+  if (isExpoGo) return null;
+  if (!cached) {
+    try {
+      cached = require('expo-notifications') as NotificationsModule;
+    } catch {
+      return null;
+    }
+  }
+  return cached;
+}
+
+/** True if reminders can actually be scheduled (i.e. not Expo Go). */
+export const notificationsSupported = !isExpoGo;
 
 const ANDROID_CHANNEL_ID = 'daily-reminder';
 
@@ -32,20 +57,36 @@ export function parseTime(time: string | null): { hour: number; minute: number }
   return { hour, minute };
 }
 
-async function ensureAndroidChannel(): Promise<void> {
-  if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
-    name: 'Daily reminder',
-    importance: Notifications.AndroidImportance.DEFAULT,
+/** Set the foreground handler once (no-op in Expo Go). */
+export function configureNotifications(): void {
+  const N = getNotifications();
+  if (!N) return;
+  N.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    }),
   });
 }
 
-/** Ask for notification permission. Returns true if granted. */
+async function ensureAndroidChannel(N: NotificationsModule): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await N.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
+    name: 'Daily reminder',
+    importance: N.AndroidImportance.DEFAULT,
+  });
+}
+
+/** Ask for notification permission. Returns true if granted (false in Expo Go). */
 export async function requestNotificationPermission(): Promise<boolean> {
-  const existing = await Notifications.getPermissionsAsync();
+  const N = getNotifications();
+  if (!N) return false;
+  const existing = await N.getPermissionsAsync();
   let status = existing.status;
   if (status !== 'granted') {
-    const req = await Notifications.requestPermissionsAsync();
+    const req = await N.requestPermissionsAsync();
     status = req.status;
   }
   return status === 'granted';
@@ -54,27 +95,29 @@ export async function requestNotificationPermission(): Promise<boolean> {
 /**
  * Apply the user's reminder preference: cancel any existing daily reminder and,
  * if a time is set, schedule a repeating daily notification. Safe to call on
- * every launch and whenever the setting changes.
+ * every launch and whenever the setting changes. No-ops in Expo Go.
  */
 export async function syncDailyReminder(time: string | null): Promise<void> {
+  const N = getNotifications();
+  if (!N) return;
   try {
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    await N.cancelAllScheduledNotificationsAsync();
     const parsed = parseTime(time);
     if (!parsed) return; // reminder off
 
     const granted = await requestNotificationPermission();
     if (!granted) return;
 
-    await ensureAndroidChannel();
+    await ensureAndroidChannel(N);
     const copy = pickCopy();
-    await Notifications.scheduleNotificationAsync({
+    await N.scheduleNotificationAsync({
       content: {
         title: copy.title,
         body: copy.body,
         ...(Platform.OS === 'android' ? { channelId: ANDROID_CHANNEL_ID } : {}),
       },
       trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        type: N.SchedulableTriggerInputTypes.DAILY,
         hour: parsed.hour,
         minute: parsed.minute,
       },

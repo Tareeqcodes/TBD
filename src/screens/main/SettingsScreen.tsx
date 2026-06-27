@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Screen, AppText, Button } from '../../components';
 import { colors, radius, spacing } from '../../theme';
 import { useAppStore } from '../../store/useAppStore';
-import { syncDailyReminder } from '../../services/notifications';
+import { syncDailyReminder, notificationsSupported } from '../../services/notifications';
 
 // Daily-reminder presets (value = "HH:mm", null = off).
 const REMINDER_OPTIONS: { label: string; value: string | null }[] = [
@@ -108,9 +108,11 @@ export function SettingsScreen() {
           })}
         </View>
         <AppText variant="caption" color={colors.textFaint} style={styles.reminderHint}>
-          {dailyReminderTime
-            ? `We'll nudge you daily at ${dailyReminderTime}.`
-            : 'A daily nudge is the easiest way to keep your streak alive.'}
+          {!notificationsSupported
+            ? 'Reminders need a development build — they don’t fire in Expo Go.'
+            : dailyReminderTime
+              ? `We'll nudge you daily at ${dailyReminderTime}.`
+              : 'A daily nudge is the easiest way to keep your streak alive.'}
         </AppText>
       </Section>
 

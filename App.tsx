@@ -11,24 +11,16 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
-import * as Notifications from 'expo-notifications';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
 import { ensureSession } from './src/services/session';
 import { loadProgress, saveProgress, mergeProgress, startProgressSync } from './src/services/progress';
-import { syncDailyReminder } from './src/services/notifications';
+import { syncDailyReminder, configureNotifications } from './src/services/notifications';
 import { logEvent } from './src/services/analytics';
 import { colors } from './src/theme';
 
-// Show reminders even if the app is foregrounded.
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-  }),
-});
+// Show reminders even if the app is foregrounded (no-op under Expo Go).
+configureNotifications();
 
 const navTheme: Theme = {
   ...DefaultTheme,
