@@ -1,15 +1,16 @@
 import React from 'react';
-import { Pressable, StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, radius, spacing } from '../theme';
+import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { colors, radius, shadows, spacing } from '../theme';
 import { AppText } from './Text';
+import { Icon, type IconName } from './Icon';
 
 interface CardProps {
   title: string;
   subtitle?: string;
-  icon?: string; // emoji glyph (no icon dep in the shell)
+  icon?: IconName; // Feather icon name
   locked?: boolean;
   onPress?: () => void;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
 /** Ritual/destination card used on the Home dashboard. */
@@ -26,15 +27,12 @@ export function Card({ title, subtitle, icon, locked, onPress, style }: CardProp
     >
       <View style={styles.row}>
         {icon ? (
-          <AppText variant="title" style={styles.icon}>
-            {icon}
-          </AppText>
+          <View style={[styles.iconTile, locked && styles.iconTileLocked]}>
+            <Icon name={icon} size={20} color={locked ? colors.lockedText : colors.accent} />
+          </View>
         ) : null}
         <View style={styles.textCol}>
-          <AppText
-            variant="heading"
-            color={locked ? colors.lockedText : colors.text}
-          >
+          <AppText variant="heading" color={locked ? colors.lockedText : colors.text}>
             {title}
           </AppText>
           {subtitle ? (
@@ -47,13 +45,11 @@ export function Card({ title, subtitle, icon, locked, onPress, style }: CardProp
             </AppText>
           ) : null}
         </View>
-        {locked ? (
-          <View style={styles.badge}>
-            <AppText variant="caption" color={colors.lockedText}>
-              Soon
-            </AppText>
-          </View>
-        ) : null}
+        <Icon
+          name={locked ? 'lock' : 'chevron-right'}
+          size={18}
+          color={locked ? colors.lockedText : colors.textFaint}
+        />
       </View>
     </Pressable>
   );
@@ -61,37 +57,42 @@ export function Card({ title, subtitle, icon, locked, onPress, style }: CardProp
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.background,
     borderRadius: radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    padding: spacing.lg,
+    padding: spacing.md,
+    ...shadows.sm,
   },
   locked: {
     backgroundColor: colors.locked,
     borderColor: 'transparent',
+    shadowOpacity: 0,
+    elevation: 0,
   },
   pressed: {
-    opacity: 0.85,
+    opacity: 0.9,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.md,
   },
-  icon: {
-    marginRight: spacing.md,
+  iconTile: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconTileLocked: {
+    backgroundColor: colors.surfaceAlt,
   },
   textCol: {
     flex: 1,
   },
   subtitle: {
-    marginTop: spacing.xs,
-  },
-  badge: {
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    marginLeft: spacing.sm,
+    marginTop: 2,
   },
 });

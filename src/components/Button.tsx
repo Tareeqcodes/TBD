@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, ViewStyle } from 'react-native';
-import { colors, radius, spacing, typography } from '../theme';
+import { Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import { colors, radius, shadows, spacing } from '../theme';
 import { AppText } from './Text';
+import { Icon, type IconName } from './Icon';
 
 type Variant = 'primary' | 'secondary' | 'ghost';
 
@@ -10,16 +11,12 @@ interface ButtonProps {
   onPress?: () => void;
   variant?: Variant;
   disabled?: boolean;
+  icon?: IconName;
   style?: ViewStyle;
 }
 
-export function Button({
-  label,
-  onPress,
-  variant = 'primary',
-  disabled,
-  style,
-}: ButtonProps) {
+export function Button({ label, onPress, variant = 'primary', disabled, icon, style }: ButtonProps) {
+  const fg = variant === 'primary' ? colors.onAccent : colors.text;
   return (
     <Pressable
       onPress={onPress}
@@ -34,31 +31,36 @@ export function Button({
         style,
       ]}
     >
-      <AppText
-        variant="label"
-        color={variant === 'primary' ? colors.onAccent : colors.text}
-        style={typography.label}
-      >
-        {label}
-      </AppText>
+      <View style={styles.row}>
+        {icon ? <Icon name={icon} size={18} color={fg} /> : null}
+        <AppText variant="label" color={fg}>
+          {label}
+        </AppText>
+      </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 52,
+    minHeight: 54,
     borderRadius: radius.md,
     paddingHorizontal: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'stretch',
   },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   primary: {
     backgroundColor: colors.accent,
+    ...shadows.sm,
   },
   secondary: {
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -66,9 +68,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.85,
   },
   disabled: {
     opacity: 0.4,
+    shadowOpacity: 0,
+    elevation: 0,
   },
 });

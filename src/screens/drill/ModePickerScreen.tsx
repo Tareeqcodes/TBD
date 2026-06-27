@@ -19,14 +19,14 @@ export function ModePickerScreen({ navigation }: Props) {
 
       <View style={styles.cards}>
         <Card
-          icon="⚡"
+          icon="zap"
           title="Speed Round"
           subtitle="Open prompt, speak freely up to 45s. Trains spontaneous output."
           onPress={() => setMode('speed_round')}
           style={mode === 'speed_round' ? styles.selected : undefined}
         />
         <Card
-          icon="🧩"
+          icon="edit-3"
           title="Sentence Completion"
           subtitle="Finish a fragment fast (~20s). Trains chunk-loading & fluency templates."
           onPress={() => setMode('sentence_completion')}

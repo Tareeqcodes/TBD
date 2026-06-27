@@ -29,7 +29,8 @@
           "microphonePermission": "$(PRODUCT_NAME) needs your microphone to record your speaking reps so you can play them back."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-font"
     ],
     "extra": {
       "appwriteEndpoint": "https://cloud.appwrite.io/v1",

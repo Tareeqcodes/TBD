@@ -3,6 +3,14 @@ import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  useFonts,
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
 import { ensureSession } from './src/services/session';
@@ -22,6 +30,14 @@ const navTheme: Theme = {
 };
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
   // Wait for persisted state (streaks, progress, settings) to load before the
   // first render, so returning users don't flash the onboarding screen.
   const [hydrated, setHydrated] = useState(useAppStore.persist.hasHydrated());
@@ -78,7 +94,11 @@ export default function App() {
     <SafeAreaProvider>
       <NavigationContainer theme={navTheme}>
         <StatusBar style="dark" />
-        {hydrated ? <RootNavigator /> : <View style={{ flex: 1, backgroundColor: colors.background }} />}
+        {hydrated && fontsLoaded ? (
+          <RootNavigator />
+        ) : (
+          <View style={{ flex: 1, backgroundColor: colors.background }} />
+        )}
       </NavigationContainer>
     </SafeAreaProvider>
   );

@@ -47,11 +47,39 @@ export const radius = {
   pill: 999,
 } as const;
 
+// Plus Jakarta Sans — friendly, modern, geometric-humanist. Per-weight font
+// files (RN doesn't synthesize weights for custom fonts), loaded in App.tsx.
+export const fonts = {
+  regular: 'PlusJakartaSans_400Regular',
+  medium: 'PlusJakartaSans_500Medium',
+  semibold: 'PlusJakartaSans_600SemiBold',
+  bold: 'PlusJakartaSans_700Bold',
+  extrabold: 'PlusJakartaSans_800ExtraBold',
+} as const;
+
 export const typography = {
-  display: { fontSize: 32, fontWeight: '700' as const, letterSpacing: -0.5 },
-  title: { fontSize: 23, fontWeight: '700' as const },
-  heading: { fontSize: 18, fontWeight: '600' as const },
-  body: { fontSize: 15, fontWeight: '400' as const },
-  label: { fontSize: 14, fontWeight: '600' as const },
-  caption: { fontSize: 12, fontWeight: '400' as const },
+  display: { fontSize: 32, fontFamily: fonts.extrabold, letterSpacing: -0.8 },
+  title: { fontSize: 23, fontFamily: fonts.bold, letterSpacing: -0.4 },
+  heading: { fontSize: 18, fontFamily: fonts.semibold, letterSpacing: -0.2 },
+  body: { fontSize: 15, fontFamily: fonts.regular },
+  label: { fontSize: 14, fontFamily: fonts.semibold },
+  caption: { fontSize: 12, fontFamily: fonts.medium },
+} as const;
+
+// One or two soft elevation levels for depth (vs. the old flat hairline look).
+export const shadows = {
+  sm: {
+    shadowColor: '#231F47',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  md: {
+    shadowColor: '#2A2363',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.1,
+    shadowRadius: 18,
+    elevation: 5,
+  },
 } as const;

@@ -1,17 +1,16 @@
 import React from 'react';
-import { Text } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { colors } from '../theme';
+import { colors, fonts } from '../theme';
+import { Icon, type IconName } from '../components';
 import { HomeScreen, ProgressScreen, SettingsScreen } from '../screens';
 import type { MainTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-// Emoji glyphs keep the shell dependency-free (no icon library yet).
-const ICONS: Record<keyof MainTabParamList, string> = {
-  Home: '🏠',
-  Progress: '📈',
-  Settings: '⚙️',
+const ICONS: Record<keyof MainTabParamList, IconName> = {
+  Home: 'home',
+  Progress: 'bar-chart-2',
+  Settings: 'settings',
 };
 
 export function MainTabs() {
@@ -20,13 +19,16 @@ export function MainTabs() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: colors.surface,
+          backgroundColor: colors.background,
           borderTopColor: colors.border,
+          height: 88,
+          paddingTop: 8,
         },
+        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11 },
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textFaint,
-        tabBarIcon: ({ color }) => (
-          <Text style={{ fontSize: 18, color }}>{ICONS[route.name]}</Text>
+        tabBarIcon: ({ color, focused }) => (
+          <Icon name={ICONS[route.name]} size={focused ? 23 : 22} color={color} />
         ),
       })}
     >

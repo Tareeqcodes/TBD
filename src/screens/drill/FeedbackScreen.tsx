@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing, typography } from '../../theme';
+import { Screen, AppText, Button, Tag, Icon } from '../../components';
+import { colors, radius, shadows, spacing, typography } from '../../theme';
 import { useAppStore, type RepOutcome } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import { persistRecording } from '../../services/audioRetention';
@@ -375,6 +375,7 @@ function Scorecard({
   const recordedRef = useRef(false);
   const [outcome, setOutcome] = useState<RepOutcome | null>(null);
   const [coachTip, setCoachTip] = useState<string | null>(null);
+  const [showTranscript, setShowTranscript] = useState(false);
   useEffect(() => {
     if (recordedRef.current) return;
     recordedRef.current = true;
@@ -472,6 +473,12 @@ function Scorecard({
               ))}
             </View>
           ) : null}
+
+          {feedback.encouragement_note ? (
+            <AppText variant="body" color={colors.textMuted} style={styles.heroNote}>
+              {feedback.encouragement_note}
+            </AppText>
+          ) : null}
         </View>
       ) : (
         <View style={styles.naturalHero}>
@@ -481,13 +488,6 @@ function Scorecard({
           </AppText>
         </View>
       )}
-
-      {/* Encouragement */}
-      {feedback?.encouragement_note ? (
-        <View style={styles.noteCard}>
-          <AppText variant="body">{feedback.encouragement_note}</AppText>
-        </View>
-      ) : null}
 
       {/* Micro-coaching tip — rare */}
       {coachTip ? (
@@ -573,17 +573,28 @@ function Scorecard({
         />
       </View>
 
-      {/* Transcript with fillers highlighted */}
+      {/* Transcript — tucked behind a toggle to keep the screen light */}
       {transcript ? (
-        <View style={styles.transcriptCard}>
-          <AppText variant="caption" color={colors.textFaint}>
-            WHAT YOU SAID
-          </AppText>
-          <HighlightedTranscript
-            transcript={transcript}
-            fillerSet={fillerSet}
-            issuePhrases={(feedback?.naturalness_issues ?? []).map((iss) => iss.said)}
-          />
+        <View>
+          <Pressable onPress={() => setShowTranscript((v) => !v)} style={styles.transcriptToggle}>
+            <AppText variant="label" color={colors.textMuted}>
+              {showTranscript ? 'Hide transcript' : 'Show transcript'}
+            </AppText>
+            <Icon
+              name={showTranscript ? 'chevron-up' : 'chevron-down'}
+              size={16}
+              color={colors.textMuted}
+            />
+          </Pressable>
+          {showTranscript ? (
+            <View style={styles.transcriptCard}>
+              <HighlightedTranscript
+                transcript={transcript}
+                fillerSet={fillerSet}
+                issuePhrases={(feedback?.naturalness_issues ?? []).map((iss) => iss.said)}
+              />
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -763,13 +774,26 @@ const styles = StyleSheet.create({
   loadingMsg: { marginTop: spacing.xs },
 
   naturalHero: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.background,
     borderRadius: radius.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     padding: spacing.lg,
     marginTop: spacing.md,
     gap: spacing.sm,
+    ...shadows.md,
+  },
+  heroNote: {
+    marginTop: spacing.xs,
+    lineHeight: 21,
+  },
+  transcriptToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.md,
+    marginTop: spacing.sm,
   },
   naturalRating: {
     marginTop: spacing.xs,

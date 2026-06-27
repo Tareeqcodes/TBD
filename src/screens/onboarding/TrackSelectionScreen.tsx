@@ -29,13 +29,13 @@ export function TrackSelectionScreen({ navigation }: Props) {
 
       <View style={styles.cards}>
         <Card
-          icon="🌍"
+          icon="globe"
           title="Fluent, but I freeze"
           subtitle="I understand and write fine, but speaking lags behind my thoughts."
           onPress={() => choose('fluent')}
         />
         <Card
-          icon="🫧"
+          icon="wind"
           title="I freeze under pressure"
           subtitle="I know what to say, but live social pressure jams the words."
           onPress={() => choose('anxiety')}

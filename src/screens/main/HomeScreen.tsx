@@ -36,22 +36,55 @@ export function HomeScreen({ navigation }: Props) {
   const repLog = useAppStore((s) => s.repLog);
   const weak = useMemo(() => weakCategory(repLog), [repLog]);
 
-  // Fetch today's morning prompts + tidy up old saved recordings in the background.
   useEffect(() => {
     ensureDailyPrompts();
     pruneOrphanRecordings();
   }, []);
 
   const level = levelFromXp(xp);
-  const intoLevel = xpIntoLevel(xp);
-  const progress = intoLevel / XP.perLevel;
+  const progress = xpIntoLevel(xp) / XP.perLevel;
   const today = new Date().toISOString().slice(0, 10);
   const atRisk = streak.current > 0 && streak.lastActiveDate !== today;
 
+  // One contextual nudge at a time (priority order) — not a stack of banners.
+  const nudge = recapReady ? (
+    <Card
+      icon="gift"
+      title="Your week in review is ready"
+      subtitle="See how far you've come — and share it."
+      onPress={() => navigation.navigate('Recap')}
+      style={styles.nudge}
+    />
+  ) : atRisk ? (
+    <View style={styles.riskBanner}>
+      <AppText variant="label" color={colors.warning}>
+        🔥 Don't lose your {streak.current}-day streak
+      </AppText>
+      <AppText variant="caption" color={colors.textMuted}>
+        A quick session today keeps it alive.
+      </AppText>
+    </View>
+  ) : weak ? (
+    <Card
+      icon="target"
+      title={`Work on ${weak.label.toLowerCase()}`}
+      subtitle={`${weak.label} prompts have been your trickiest lately.`}
+      onPress={() =>
+        navigation.navigate('DrillSession', {
+          mode: 'speed_round',
+          sessionLength: 'quick',
+          coachCategory: weak.category as PromptCategory,
+        })
+      }
+      style={[styles.nudge, styles.coachAccent]}
+    />
+  ) : null;
+
   return (
     <Screen scroll>
+      {/* Header: greeting + level/streak in one tidy row */}
       <View style={styles.header}>
-        <View style={styles.headerText}>
+        <View>
           <Tag label="TODAY" />
           <AppText variant="title" style={styles.headerTitle}>
             Your daily ritual
@@ -64,59 +97,21 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       </View>
 
-      {/* XP / Level */}
-      <View style={styles.xpCard}>
-        <View style={styles.xpTop}>
-          <AppText variant="label">Level {level}</AppText>
-          <AppText variant="caption" color={colors.textMuted}>
-            {intoLevel} / {XP.perLevel} XP
-          </AppText>
-        </View>
+      {/* Slim level / XP strip */}
+      <View style={styles.xpStrip}>
+        <AppText variant="caption" color={colors.textMuted}>
+          Level {level}
+        </AppText>
         <View style={styles.xpTrack}>
           <View style={[styles.xpFill, { width: `${Math.round(progress * 100)}%` }]} />
         </View>
       </View>
 
-      {recapReady ? (
-        <Card
-          icon="🎁"
-          title="Your week in review is ready"
-          subtitle="See how far you've come — and share it."
-          onPress={() => navigation.navigate('Recap')}
-          style={styles.recapCard}
-        />
-      ) : null}
-
-      {atRisk ? (
-        <View style={styles.riskBanner}>
-          <AppText variant="label" color={colors.warning}>
-            🔥 Don't lose your {streak.current}-day streak
-          </AppText>
-          <AppText variant="caption" color={colors.textMuted}>
-            Do a quick session today to keep it alive.
-          </AppText>
-        </View>
-      ) : null}
-
-      {weak ? (
-        <Card
-          icon="🎯"
-          title={`Work on ${weak.label.toLowerCase()}`}
-          subtitle={`${weak.label} prompts have been your trickiest lately.`}
-          onPress={() =>
-            navigation.navigate('DrillSession', {
-              mode: 'speed_round',
-              sessionLength: 'quick',
-              coachCategory: weak.category as PromptCategory,
-            })
-          }
-          style={styles.coachCard}
-        />
-      ) : null}
+      {nudge}
 
       <View style={styles.cards}>
         <Card
-          icon="☀️"
+          icon="sunrise"
           title="Morning Warm-up"
           subtitle="3 Speed Rounds, back to back."
           onPress={() =>
@@ -124,38 +119,34 @@ export function HomeScreen({ navigation }: Props) {
               mode: 'speed_round',
               sessionLength: 'quick',
               ritual: true,
-              // Occasionally weave in the weak category (transparent banner shows why).
               coachCategory:
                 weak && Math.random() < 0.5 ? (weak.category as PromptCategory) : undefined,
             })
           }
         />
         <Card
-          icon="🗣️"
+          icon="message-circle"
           title="Live Conversation Prep"
-          subtitle="Cheat sheet for a real meeting or event."
+          subtitle="Cheat sheet + a live rehearsal coach."
           locked={!UNLOCK_ALL}
           onPress={() => navigation.navigate('LiveConversationPrep')}
         />
         <Card
-          icon="🌙"
+          icon="moon"
           title="Evening Review"
-          subtitle="Practice interrupting & changing the subject."
+          subtitle="React to conversational curveballs."
           locked={!UNLOCK_ALL}
           onPress={() => navigation.navigate('EveningReview')}
         />
       </View>
 
-      <View style={styles.adhoc}>
-        <AppText variant="label" color={colors.textMuted}>
-          Just want to drill?
-        </AppText>
-        <Button
-          label="Ad-hoc practice"
-          variant="secondary"
-          onPress={() => navigation.navigate('ModePicker')}
-        />
-      </View>
+      <Button
+        label="Ad-hoc practice"
+        variant="secondary"
+        icon="mic"
+        onPress={() => navigation.navigate('ModePicker')}
+        style={styles.adhoc}
+      />
     </Screen>
   );
 }
@@ -164,14 +155,11 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     marginBottom: spacing.lg,
   },
-  headerText: {
-    gap: spacing.sm,
-  },
   headerTitle: {
-    marginTop: spacing.xs,
+    marginTop: spacing.sm,
   },
   streakChip: {
     backgroundColor: colors.surface,
@@ -181,22 +169,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  xpCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-    gap: spacing.sm,
-  },
-  xpTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  xpStrip: {
+    gap: spacing.xs,
+    marginBottom: spacing.lg,
   },
   xpTrack: {
-    height: 8,
+    height: 6,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceAlt,
     overflow: 'hidden',
@@ -206,18 +184,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.accent,
   },
-  recapCard: {
-    marginBottom: spacing.md,
+  nudge: {
+    marginBottom: spacing.lg,
   },
-  coachCard: {
-    marginBottom: spacing.md,
+  coachAccent: {
     borderColor: colors.accent,
   },
   riskBanner: {
     backgroundColor: colors.warningSoft,
     borderRadius: radius.md,
     padding: spacing.md,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
     gap: spacing.xs,
   },
   cards: {
@@ -225,6 +202,5 @@ const styles = StyleSheet.create({
   },
   adhoc: {
     marginTop: spacing.xl,
-    gap: spacing.sm,
   },
 });

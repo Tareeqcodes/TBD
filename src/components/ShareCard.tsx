@@ -1,7 +1,7 @@
 import React, { forwardRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText } from './Text';
-import { colors, spacing } from '../theme';
+import { colors, fonts, spacing } from '../theme';
 import { APP_NAME, APP_TAGLINE } from '../constants/brand';
 
 export interface ShareCardProps {
@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
   wordmark: {
     color: colors.onAccent,
     fontSize: 22,
-    fontWeight: '700',
+    fontFamily: fonts.bold,
     letterSpacing: 0.5,
   },
   body: {
@@ -75,31 +75,31 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: colors.accentSoft,
     fontSize: 16,
-    fontWeight: '600',
+    fontFamily: fonts.semibold,
     letterSpacing: 1.5,
     marginBottom: spacing.sm,
   },
   value: {
     color: colors.onAccent,
     fontSize: 96,
-    fontWeight: '800',
+    fontFamily: fonts.extrabold,
     letterSpacing: -2,
   },
   unit: {
     color: colors.onAccent,
     fontSize: 22,
-    fontWeight: '500',
+    fontFamily: fonts.medium,
     marginTop: spacing.xs,
   },
   caption: {
     color: colors.onAccent,
     fontSize: 24,
-    fontWeight: '600',
+    fontFamily: fonts.semibold,
     marginTop: spacing.xl,
   },
   footer: {
     color: colors.accentSoft,
     fontSize: 15,
-    fontWeight: '500',
+    fontFamily: fonts.medium,
   },
 });
