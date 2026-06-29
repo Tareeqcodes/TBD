@@ -14,6 +14,7 @@ import {
   PROMPTS_PER_SESSION,
 } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
+import { speechTag } from '../../constants/languages';
 import { logEvent } from '../../services/analytics';
 import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
 import type { RootStackParamList } from '../../navigation/types';
@@ -105,11 +106,11 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     if (!ttsEnabled) return;
     if (phase === 'countdown') {
       Speech.stop();
-      Speech.speak(promptText, { rate: 0.98 });
+      Speech.speak(promptText, { rate: 0.98, language: speechTag(activeLanguage) });
     } else if (phase === 'recording') {
       Speech.stop();
     }
-  }, [phase, ttsEnabled, promptText]);
+  }, [phase, ttsEnabled, promptText, activeLanguage]);
 
   useEffect(() => () => {
     Speech.stop();

@@ -193,11 +193,29 @@ export function getCategoryPrompt(
   return list[index % list.length].text;
 }
 
-// The one demo scenario shown during onboarding (screens 3 + 4). Kept in
-// English — onboarding happens before/while a language is chosen.
-export const DEMO_SCENARIO = {
-  label: '☕  ROLE-PLAY · CAFÉ',
-  prompt:
-    'The barista got your order wrong. Politely explain the problem and ask them to fix it.',
-  maxSeconds: 45,
+// The demo scenario shown during onboarding (screens 3 + 4), in the language
+// the user just chose. Language is selected before this step in the flow.
+export interface DemoScenario {
+  label: string;
+  prompt: string;
+  maxSeconds: number;
+}
+
+export const DEMO_SCENARIOS: Record<Language, DemoScenario> = {
+  en: {
+    label: '☕  ROLE-PLAY · CAFÉ',
+    prompt:
+      'The barista got your order wrong. Politely explain the problem and ask them to fix it.',
+    maxSeconds: 45,
+  },
+  es: {
+    label: '☕  JUEGO DE ROL · CAFÉ',
+    prompt:
+      'El camarero se equivocó con tu pedido. Explica el problema con amabilidad y pídele que lo corrija.',
+    maxSeconds: 45,
+  },
 };
+
+export function demoScenario(language: Language): DemoScenario {
+  return DEMO_SCENARIOS[language] ?? DEMO_SCENARIOS.en;
+}

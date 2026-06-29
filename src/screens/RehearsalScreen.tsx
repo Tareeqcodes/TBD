@@ -12,6 +12,7 @@ import { Screen, AppText, Button, Tag } from '../components';
 import { colors, radius, spacing } from '../theme';
 import { naturalnessLabel } from '../lib/metrics';
 import { useAppStore } from '../store/useAppStore';
+import { speechTag } from '../constants/languages';
 import { logEvent } from '../services/analytics';
 import {
   openingLine,
@@ -41,6 +42,7 @@ const toneColor = (tone: 'success' | 'warning' | 'danger') =>
 export function RehearsalScreen({ route, navigation }: Props) {
   const { scenario } = route.params;
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
+  const activeLanguage = useAppStore((s) => s.activeLanguage);
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const scrollRef = useRef<ScrollView>(null);
@@ -57,7 +59,7 @@ export function RehearsalScreen({ route, navigation }: Props) {
     if (!ttsEnabled || !text) return;
     setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
     Speech.stop();
-    Speech.speak(text, { rate: 0.98 });
+    Speech.speak(text, { rate: 0.98, language: speechTag(activeLanguage) });
   };
 
   const addMsg = (m: Msg) => setMessages((prev) => [...prev, m]);

@@ -19,7 +19,7 @@ export function WelcomeScreen({ navigation }: Props) {
         </View>
 
         <AppText variant="display" style={styles.headline}>
-          Practice{'\n'}speaking English,{'\n'}out loud.
+          Practice{'\n'}speaking,{'\n'}out loud.
         </AppText>
         <AppText variant="body" color={colors.textMuted} style={styles.sub}>
           Real scenarios. A short timer. You speak, and we tell you how well you

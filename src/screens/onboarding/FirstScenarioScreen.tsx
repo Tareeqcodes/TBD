@@ -3,7 +3,7 @@ import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing } from '../../theme';
-import { DEMO_SCENARIO } from '../../constants/prompts';
+import { demoScenario } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
 import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
 import { SILENCE_DBFS } from '../../audio/config';
@@ -22,6 +22,8 @@ function fmt(ms: number): string {
 
 export function FirstScenarioScreen({ navigation }: Props) {
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
+  const activeLanguage = useAppStore((s) => s.activeLanguage);
+  const demo = demoScenario(activeLanguage);
   const [started, setStarted] = useState(false);
 
   const onDone = useCallback(
@@ -41,16 +43,17 @@ export function FirstScenarioScreen({ navigation }: Props) {
 
       <View style={styles.card}>
         <AppText variant="caption" color={colors.accent} style={styles.cardLabel}>
-          {DEMO_SCENARIO.label}
+          {demo.label}
         </AppText>
         <AppText variant="heading" style={styles.scenario}>
-          {DEMO_SCENARIO.prompt}
+          {demo.prompt}
         </AppText>
       </View>
 
       {started ? (
         <Recorder
           countdownSeconds={countdownSeconds}
+          maxSeconds={demo.maxSeconds}
           onDone={onDone}
           onBack={() => navigation.goBack()}
         />
@@ -62,7 +65,7 @@ export function FirstScenarioScreen({ navigation }: Props) {
             </AppText>
           </View>
           <AppText variant="caption" color={colors.textFaint} center>
-            {`Speak when the timer ends · up to ${DEMO_SCENARIO.maxSeconds}s`}
+            {`Speak when the timer ends · up to ${demo.maxSeconds}s`}
           </AppText>
           <View style={styles.cta}>
             <Button label="▶  Start speaking" onPress={() => setStarted(true)} />
@@ -76,16 +79,18 @@ export function FirstScenarioScreen({ navigation }: Props) {
 // Live recorder reusing the core drill loop, in the onboarding visual style.
 function Recorder({
   countdownSeconds,
+  maxSeconds,
   onDone,
   onBack,
 }: {
   countdownSeconds: number;
+  maxSeconds: number;
   onDone: (uri: string | null, meta: RepMeta) => void;
   onBack: () => void;
 }) {
   const { phase, countdownValue, elapsedMs, metering, stop } = useDrillSession({
     countdownSeconds,
-    maxRecordingSeconds: DEMO_SCENARIO.maxSeconds,
+    maxRecordingSeconds: maxSeconds,
     onComplete: onDone,
   });
 
@@ -155,7 +160,7 @@ function Recorder({
             />
           </View>
           <AppText variant="caption" color={colors.textFaint} center>
-            {`Auto-stops on silence · max ${DEMO_SCENARIO.maxSeconds}s`}
+            {`Auto-stops on silence · max ${maxSeconds}s`}
           </AppText>
         </>
       )}

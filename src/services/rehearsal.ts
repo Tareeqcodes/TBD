@@ -1,8 +1,21 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import { audioUriToBase64 } from '../lib/audioFile';
-import { getActiveLanguage } from '../store/useAppStore';
+import { getActiveLanguage, type Language } from '../store/useAppStore';
 import type { NaturalnessRating } from '../types/feedback';
+
+// Partner dialogue shown when the function is unreachable — in the target
+// language (the debrief fallback stays English, since it's an explanation).
+const FALLBACK_LINES: Record<Language, { opener: string; didntCatch: string }> = {
+  en: {
+    opener: "Hi! Thanks for taking the time. So — where should we start?",
+    didntCatch: "Sorry, I didn't catch that — could you say it again?",
+  },
+  es: {
+    opener: '¡Hola! Gracias por tu tiempo. Bueno, ¿por dónde empezamos?',
+    didntCatch: 'Perdona, no te entendí bien. ¿Lo puedes repetir?',
+  },
+};
 
 export interface ConvTurn {
   role: 'partner' | 'user';
@@ -42,7 +55,7 @@ async function call(body: object): Promise<any | null> {
 /** The partner's opening line (no audio). */
 export async function openingLine(scenario: string): Promise<string> {
   const res = await call({ action: 'converse', scenario, history: [] });
-  return res?.reply || "Hi! Thanks for taking the time. So — where should we start?";
+  return res?.reply || FALLBACK_LINES[getActiveLanguage()].opener;
 }
 
 /** One turn: your spoken reply → transcript + in-character reply + optional coach note. */
@@ -74,7 +87,7 @@ export async function converseTurn(args: {
   }
   return {
     user_transcript: '',
-    reply: "Sorry, I didn't catch that — could you say it again?",
+    reply: FALLBACK_LINES[getActiveLanguage()].didntCatch,
     coach_note: '',
     better: '',
     done: false,

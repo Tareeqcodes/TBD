@@ -8,7 +8,7 @@ import {
 } from 'expo-audio';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing } from '../../theme';
-import { DEMO_SCENARIO } from '../../constants/prompts';
+import { demoScenario } from '../../constants/prompts';
 import { flowWpm } from '../../lib/metrics';
 import { useAppStore } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
@@ -42,7 +42,7 @@ export function ResultScreen({ route, navigation }: Props) {
     analyzeRep({
       audioUri,
       mode: 'speed_round',
-      promptText: DEMO_SCENARIO.prompt,
+      promptText: demoScenario(useAppStore.getState().activeLanguage).prompt,
       userId: useAppStore.getState().userId,
       subscribed: entitled(useAppStore.getState().isSubscribed, 'unlimited_reps'),
     }).then(setAnalysis);

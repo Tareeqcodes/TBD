@@ -50,17 +50,27 @@ export function todaysPrompts(): string[] | null {
   return cached && cached.date === today() ? cached.prompts : null;
 }
 
-const STATIC_CURVEBALLS = [
-  "Your friend says: 'I think you're making a big mistake.' — respond.",
-  "A stranger asks: 'So what do you actually do all day?' — respond.",
-  "Your boss says: 'I'm not sure you're ready for this.' — respond.",
-  "Someone interrupts: 'Wait, that's completely wrong.' — respond.",
-  "At a party someone says: 'Honestly, I find that boring.' — respond.",
-];
+const STATIC_CURVEBALLS: Record<string, string[]> = {
+  en: [
+    "Your friend says: 'I think you're making a big mistake.' — respond.",
+    "A stranger asks: 'So what do you actually do all day?' — respond.",
+    "Your boss says: 'I'm not sure you're ready for this.' — respond.",
+    "Someone interrupts: 'Wait, that's completely wrong.' — respond.",
+    "At a party someone says: 'Honestly, I find that boring.' — respond.",
+  ],
+  es: [
+    "Tu amigo dice: 'Creo que estás cometiendo un gran error.' — responde.",
+    "Un desconocido pregunta: '¿Y tú a qué te dedicas todo el día?' — responde.",
+    "Tu jefe dice: 'No estoy seguro de que estés listo para esto.' — responde.",
+    "Alguien te interrumpe: 'Espera, eso está completamente mal.' — responde.",
+    "En una fiesta alguien dice: 'Sinceramente, eso me parece aburrido.' — responde.",
+  ],
+};
 
 // Fresh each time (no caching) — Evening Review reactive practice.
 export async function fetchCurveballs(count = 5): Promise<string[]> {
-  if (!isAppwriteConfigured) return STATIC_CURVEBALLS;
+  const fallback = STATIC_CURVEBALLS[getActiveLanguage()] ?? STATIC_CURVEBALLS.en;
+  if (!isAppwriteConfigured) return fallback;
   try {
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
@@ -79,5 +89,5 @@ export async function fetchCurveballs(count = 5): Promise<string[]> {
   } catch {
     // fall through
   }
-  return STATIC_CURVEBALLS;
+  return fallback;
 }
