@@ -40,7 +40,7 @@
       "appwriteAnalyzeFunctionId": "6a380040000df36c8382",
       "appwriteProgressDatabaseId": "6a3bec00003dbd992357",
       "appwriteProgressCollectionId": "dbprogress",
-      "appwriteEventsCollectionId": "REPLACE_WITH_EVENTS_COLLECTION_ID"
+      "appwriteEventsCollectionId": "dbevents"
     }
   }
 }
