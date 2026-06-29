@@ -1,7 +1,7 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import { audioUriToBase64 } from '../lib/audioFile';
-import type { DrillMode } from '../store/useAppStore';
+import { getActiveLanguage, type DrillMode } from '../store/useAppStore';
 import type { RepAnalysis } from '../types/feedback';
 
 interface AnalyzeArgs {
@@ -41,6 +41,7 @@ export async function analyzeRep({
         promptText,
         userId,
         subscribed,
+        language: getActiveLanguage(),
       }),
       false // sync — we want the result back in this call
     );

@@ -1,5 +1,6 @@
 // Onboarding (mockup flow → track screen)
 export { WelcomeScreen } from './onboarding/WelcomeScreen';
+export { LanguageSelectionScreen } from './onboarding/LanguageSelectionScreen';
 export { EnableMicScreen } from './onboarding/EnableMicScreen';
 export { FirstScenarioScreen } from './onboarding/FirstScenarioScreen';
 export { ResultScreen } from './onboarding/ResultScreen';

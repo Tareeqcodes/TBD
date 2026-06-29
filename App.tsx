@@ -14,7 +14,7 @@ import {
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
 import { ensureSession } from './src/services/session';
-import { loadProgress, saveProgress, mergeProgress, startProgressSync } from './src/services/progress';
+import { loadProgress, saveProgress, mergeProgress, startProgressSync, localSnapshot } from './src/services/progress';
 import { syncDailyReminder, configureNotifications } from './src/services/notifications';
 import { logEvent } from './src/services/analytics';
 import { colors } from './src/theme';
@@ -71,22 +71,7 @@ export default function App() {
       store.setUserId(userId);
       logEvent('app_open');
 
-      const local = {
-        streak: store.streak,
-        bestReflexMs: store.bestReflexMs,
-        scoreHistory: store.scoreHistory,
-        activeDays: store.activeDays,
-        gamification: {
-          xp: store.xp,
-          badges: store.badges,
-          bestFluencyScore: store.bestFluencyScore,
-          bestCombo: store.bestCombo,
-          quickReps: store.quickReps,
-          cleanFillerStreak: store.cleanFillerStreak,
-          reflexHistory: store.reflexHistory,
-          totalReps: store.totalReps,
-        },
-      };
+      const local = localSnapshot();
       const cloud = await loadProgress(userId);
       if (cancelled) return;
       if (cloud) {

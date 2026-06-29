@@ -1,49 +1,95 @@
 import { Permission, Role } from 'react-native-appwrite';
 import { databases } from '../lib/appwrite';
 import { appwriteConfig, isProgressSyncConfigured } from '../config/env';
-import { useAppStore, type StreakState, type GamificationSnapshot } from '../store/useAppStore';
+import {
+  useAppStore,
+  type Language,
+  type StreakState,
+  type GamificationSnapshot,
+  type LangProgressSnapshot,
+} from '../store/useAppStore';
 
 // Cloud backup of progress, keyed by the (anonymous) userId. One document per
 // user, document id = userId for O(1) upsert. Local persistence stays the
 // offline-first cache; the cloud doc is the durable source of truth.
+//
+// Per-language skill stats live under `byLang` (a JSON column). Streak + XP +
+// badges are SHARED across languages (the hybrid model).
 
 export interface ProgressSnapshot {
   streak: StreakState;
-  bestReflexMs: number | null;
-  scoreHistory: number[];
   activeDays: string[];
   gamification: GamificationSnapshot;
+  byLang: Record<Language, LangProgressSnapshot>;
 }
 
 const EMPTY_GAMIFICATION: GamificationSnapshot = {
   xp: 0,
   badges: [],
-  bestFluencyScore: null,
-  bestCombo: 0,
   quickReps: 0,
   cleanFillerStreak: 0,
-  reflexHistory: [],
   totalReps: 0,
 };
 
+const emptyLangSnapshot = (): LangProgressSnapshot => ({
+  scoreHistory: [],
+  reflexHistory: [],
+  bestReflexMs: null,
+  bestFluencyScore: null,
+  bestCombo: 0,
+});
+
+const emptyByLang = (): Record<Language, LangProgressSnapshot> => ({
+  en: emptyLangSnapshot(),
+  es: emptyLangSnapshot(),
+});
+
 const { progressDatabaseId: DB, progressCollectionId: COL } = appwriteConfig;
+
+const parse = <T>(v: unknown, fallback: T): T => {
+  if (typeof v !== 'string') return fallback;
+  try {
+    return JSON.parse(v) as T;
+  } catch {
+    return fallback;
+  }
+};
 
 export async function loadProgress(userId: string): Promise<ProgressSnapshot | null> {
   if (!isProgressSyncConfigured) return null;
   try {
     const doc: any = await databases.getDocument(DB, COL, userId);
+    const gam = parse<any>(doc.gamification, {});
+    // byLang is the new home for per-language stats. Fall back to the legacy
+    // flat columns (bestReflexMs/scoreHistory + gamification numbers) → en.
+    let byLang = doc.byLang ? parse<Record<Language, LangProgressSnapshot>>(doc.byLang, emptyByLang()) : null;
+    if (!byLang) {
+      byLang = {
+        en: {
+          scoreHistory: parse<number[]>(doc.scoreHistory, []),
+          reflexHistory: Array.isArray(gam.reflexHistory) ? gam.reflexHistory : [],
+          bestReflexMs: doc.bestReflexMs ?? null,
+          bestFluencyScore: gam.bestFluencyScore ?? null,
+          bestCombo: gam.bestCombo ?? 0,
+        },
+        es: emptyLangSnapshot(),
+      };
+    }
     return {
       streak: {
         current: doc.current ?? 0,
         longest: doc.longest ?? 0,
         lastActiveDate: doc.lastActiveDate ?? null,
       },
-      bestReflexMs: doc.bestReflexMs ?? null,
-      scoreHistory: doc.scoreHistory ? JSON.parse(doc.scoreHistory) : [],
-      activeDays: doc.activeDays ? JSON.parse(doc.activeDays) : [],
-      gamification: doc.gamification
-        ? { ...EMPTY_GAMIFICATION, ...JSON.parse(doc.gamification) }
-        : EMPTY_GAMIFICATION,
+      activeDays: parse<string[]>(doc.activeDays, []),
+      gamification: {
+        xp: gam.xp ?? 0,
+        badges: Array.isArray(gam.badges) ? gam.badges : [],
+        quickReps: gam.quickReps ?? 0,
+        cleanFillerStreak: gam.cleanFillerStreak ?? 0,
+        totalReps: gam.totalReps ?? 0,
+      },
+      byLang: { en: byLang.en ?? emptyLangSnapshot(), es: byLang.es ?? emptyLangSnapshot() },
     };
   } catch {
     return null; // 404 (no doc yet) or offline
@@ -57,10 +103,9 @@ export async function saveProgress(userId: string, p: ProgressSnapshot): Promise
     current: p.streak.current,
     longest: p.streak.longest,
     lastActiveDate: p.streak.lastActiveDate,
-    bestReflexMs: p.bestReflexMs,
-    scoreHistory: JSON.stringify(p.scoreHistory),
     activeDays: JSON.stringify(p.activeDays),
     gamification: JSON.stringify(p.gamification),
+    byLang: JSON.stringify(p.byLang),
   };
   try {
     await databases.updateDocument(DB, COL, userId, data);
@@ -87,12 +132,20 @@ function mergeGamification(a: GamificationSnapshot, b: GamificationSnapshot): Ga
   return {
     xp: Math.max(a.xp, b.xp),
     badges: Array.from(new Set([...a.badges, ...b.badges])),
-    bestFluencyScore: maxNullable(a.bestFluencyScore, b.bestFluencyScore),
-    bestCombo: Math.max(a.bestCombo, b.bestCombo),
     quickReps: Math.max(a.quickReps, b.quickReps),
     cleanFillerStreak: Math.max(a.cleanFillerStreak, b.cleanFillerStreak),
-    reflexHistory: a.reflexHistory.length >= b.reflexHistory.length ? a.reflexHistory : b.reflexHistory,
     totalReps: Math.max(a.totalReps, b.totalReps),
+  };
+}
+
+function mergeLang(a: LangProgressSnapshot, b: LangProgressSnapshot): LangProgressSnapshot {
+  return {
+    scoreHistory: a.scoreHistory.length >= b.scoreHistory.length ? a.scoreHistory : b.scoreHistory,
+    reflexHistory:
+      a.reflexHistory.length >= b.reflexHistory.length ? a.reflexHistory : b.reflexHistory,
+    bestReflexMs: minNullable(a.bestReflexMs, b.bestReflexMs),
+    bestFluencyScore: maxNullable(a.bestFluencyScore, b.bestFluencyScore),
+    bestCombo: Math.max(a.bestCombo, b.bestCombo),
   };
 }
 
@@ -101,19 +154,51 @@ export function mergeProgress(local: ProgressSnapshot, cloud: ProgressSnapshot):
   const localDate = local.streak.lastActiveDate ?? '';
   const cloudDate = cloud.streak.lastActiveDate ?? '';
   const base = cloudDate > localDate ? cloud.streak : local.streak;
+  const languages: Language[] = ['en', 'es'];
+  const byLang = {} as Record<Language, LangProgressSnapshot>;
+  for (const lng of languages) {
+    byLang[lng] = mergeLang(
+      local.byLang[lng] ?? emptyLangSnapshot(),
+      cloud.byLang[lng] ?? emptyLangSnapshot()
+    );
+  }
   return {
     streak: {
       current: base.current,
       lastActiveDate: base.lastActiveDate,
       longest: Math.max(local.streak.longest, cloud.streak.longest),
     },
-    bestReflexMs: minNullable(local.bestReflexMs, cloud.bestReflexMs),
-    scoreHistory:
-      local.scoreHistory.length >= cloud.scoreHistory.length
-        ? local.scoreHistory
-        : cloud.scoreHistory,
     activeDays: Array.from(new Set([...local.activeDays, ...cloud.activeDays])).sort(),
     gamification: mergeGamification(local.gamification, cloud.gamification),
+    byLang,
+  };
+}
+
+/** Snapshot the live store into the cloud shape (drops local-only fields). */
+export function localSnapshot(): ProgressSnapshot {
+  const s = useAppStore.getState();
+  const byLang = {} as Record<Language, LangProgressSnapshot>;
+  (Object.keys(s.byLang) as Language[]).forEach((lng) => {
+    const lp = s.byLang[lng];
+    byLang[lng] = {
+      scoreHistory: lp.scoreHistory,
+      reflexHistory: lp.reflexHistory,
+      bestReflexMs: lp.bestReflexMs,
+      bestFluencyScore: lp.bestFluencyScore,
+      bestCombo: lp.bestCombo,
+    };
+  });
+  return {
+    streak: s.streak,
+    activeDays: s.activeDays,
+    gamification: {
+      xp: s.xp,
+      badges: s.badges,
+      quickReps: s.quickReps,
+      cleanFillerStreak: s.cleanFillerStreak,
+      totalReps: s.totalReps,
+    },
+    byLang,
   };
 }
 
@@ -127,37 +212,14 @@ export function startProgressSync(userId: string): void {
   useAppStore.subscribe((state, prev) => {
     const changed =
       state.streak !== prev.streak ||
-      state.bestReflexMs !== prev.bestReflexMs ||
-      state.scoreHistory !== prev.scoreHistory ||
       state.activeDays !== prev.activeDays ||
       state.xp !== prev.xp ||
       state.badges !== prev.badges ||
-      state.bestFluencyScore !== prev.bestFluencyScore ||
-      state.bestCombo !== prev.bestCombo;
+      state.byLang !== prev.byLang;
     if (!changed) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      saveProgress(userId, snapshotFromState());
+      saveProgress(userId, localSnapshot());
     }, 1500);
   });
-}
-
-function snapshotFromState(): ProgressSnapshot {
-  const s = useAppStore.getState();
-  return {
-    streak: s.streak,
-    bestReflexMs: s.bestReflexMs,
-    scoreHistory: s.scoreHistory,
-    activeDays: s.activeDays,
-    gamification: {
-      xp: s.xp,
-      badges: s.badges,
-      bestFluencyScore: s.bestFluencyScore,
-      bestCombo: s.bestCombo,
-      quickReps: s.quickReps,
-      cleanFillerStreak: s.cleanFillerStreak,
-      reflexHistory: s.reflexHistory,
-      totalReps: s.totalReps,
-    },
-  };
 }

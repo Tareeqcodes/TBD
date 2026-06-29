@@ -30,7 +30,7 @@ export function WelcomeScreen({ navigation }: Props) {
       <View style={styles.footer}>
         <Button
           label="🎙  Try one — free"
-          onPress={() => navigation.navigate('EnableMic')}
+          onPress={() => navigation.navigate('LanguageSelection')}
         />
         <AppText variant="caption" color={colors.textFaint} center style={styles.fine}>
           No account needed yet.

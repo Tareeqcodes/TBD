@@ -1,8 +1,8 @@
-import type { DrillMode, SessionLength } from '../store/useAppStore';
+import type { DrillMode, Language, SessionLength } from '../store/useAppStore';
 
 // Prompts are tagged by category/skill-type so adaptive coaching can resurface
 // a user's weak category (Phase 3). The full v1 library lives in Appwrite's
-// `prompts` collection; this is the seed set.
+// `prompts` collection; this is the seed set, per practice language.
 export type PromptCategory = 'opinion' | 'personal' | 'abstract' | 'template';
 
 export interface PromptDef {
@@ -10,6 +10,7 @@ export interface PromptDef {
   category: PromptCategory;
 }
 
+// English-language category labels (app chrome stays English).
 export const CATEGORY_LABELS: Record<PromptCategory, string> = {
   opinion: 'Opinions',
   personal: 'Personal stories',
@@ -17,7 +18,7 @@ export const CATEGORY_LABELS: Record<PromptCategory, string> = {
   template: 'Sentence templates',
 };
 
-export const PROMPTS: Record<DrillMode, PromptDef[]> = {
+const EN: Record<DrillMode, PromptDef[]> = {
   speed_round: [
     // --- Opinions (take a side, defend it) ---
     { text: 'Your thoughts on working from home?', category: 'opinion' },
@@ -68,15 +69,83 @@ export const PROMPTS: Record<DrillMode, PromptDef[]> = {
     { text: 'If I had to choose, I would say...', category: 'template' },
     { text: 'The way I see it...', category: 'template' },
     { text: 'What surprised me most was...', category: 'template' },
-    { text: "To be fair, the other side of it is...", category: 'template' },
+    { text: 'To be fair, the other side of it is...', category: 'template' },
     { text: 'My honest first reaction was...', category: 'template' },
     { text: 'The hardest part about that is...', category: 'template' },
     { text: 'What I really appreciate is...', category: 'template' },
     { text: 'Looking back on it, I would...', category: 'template' },
     { text: 'The bottom line for me is...', category: 'template' },
-    { text: "What matters most here is...", category: 'template' },
+    { text: 'What matters most here is...', category: 'template' },
   ],
 };
+
+const ES: Record<DrillMode, PromptDef[]> = {
+  speed_round: [
+    // --- Opiniones ---
+    { text: '¿Qué opinas del trabajo desde casa?', category: 'opinion' },
+    { text: '¿Es mejor ser honesto o amable?', category: 'opinion' },
+    { text: '¿Deberían permitirse los móviles en clase?', category: 'opinion' },
+    { text: '¿Las redes sociales ayudan o dañan las amistades?', category: 'opinion' },
+    { text: '¿Qué cosa crees que está sobrevalorada?', category: 'opinion' },
+    { text: '¿Todos deberían aprender a cocinar?', category: 'opinion' },
+    { text: '¿Está bien llegar un poco tarde a veces?', category: 'opinion' },
+    { text: '¿Crees que el dinero da la felicidad?', category: 'opinion' },
+    { text: '¿Rinden más las mañanas o las noches?', category: 'opinion' },
+    { text: '¿Deberían los niños recibir una paga semanal?', category: 'opinion' },
+    { text: '¿Vale la pena pagar más por mejor calidad?', category: 'opinion' },
+    { text: '¿Importan de verdad las primeras impresiones?', category: 'opinion' },
+    // --- Historias personales ---
+    { text: 'Cuéntame cómo ha ido tu semana.', category: 'personal' },
+    { text: 'Describe un lugar que te resulte tranquilo.', category: 'personal' },
+    { text: 'Cuéntame algo que hayas aprendido hace poco.', category: 'personal' },
+    { text: '¿Qué desayunaste y estaba bueno?', category: 'personal' },
+    { text: 'Describe tu fin de semana ideal.', category: 'personal' },
+    { text: 'Cuéntame de una comida que disfrutaste mucho.', category: 'personal' },
+    { text: '¿Qué pequeña cosa te alegró el día últimamente?', category: 'personal' },
+    { text: 'Describe lo último que compraste.', category: 'personal' },
+    { text: 'Cuéntame de alguien a quien admiras.', category: 'personal' },
+    { text: '¿Qué afición te gustaría empezar?', category: 'personal' },
+    { text: 'Describe tu rutina de las mañanas.', category: 'personal' },
+    { text: 'Cuéntame de un viaje que recuerdes bien.', category: 'personal' },
+    // --- Pensamiento abstracto ---
+    { text: '¿Sobre qué has cambiado de opinión últimamente?', category: 'abstract' },
+    { text: '¿Qué harías con un día libre inesperado?', category: 'abstract' },
+    { text: 'Si pudieras dominar una habilidad al instante, ¿cuál sería?', category: 'abstract' },
+    { text: '¿Cómo es para ti un día perfecto?', category: 'abstract' },
+    { text: 'Explica cómo preparar un café a alguien que nunca lo ha hecho.', category: 'abstract' },
+    { text: '¿Qué consejo le darías a tu yo más joven?', category: 'abstract' },
+    { text: 'Si tuvieras una tienda pequeña, ¿qué vendería?', category: 'abstract' },
+    { text: '¿Cómo gastarías un bono sorpresa?', category: 'abstract' },
+    { text: '¿Qué hace que una conversación sea buena?', category: 'abstract' },
+    { text: 'Describe tu ciudad a alguien que la visita por primera vez.', category: 'abstract' },
+    { text: '¿Qué cambiarías de cómo usas tu tiempo?', category: 'abstract' },
+    { text: 'Recomienda tu película favorita sin destriparla.', category: 'abstract' },
+  ],
+  sentence_completion: [
+    { text: 'La razón por la que pienso eso es...', category: 'template' },
+    { text: 'Sinceramente, lo que quiero decir es...', category: 'template' },
+    { text: 'Antes de que se me olvide, quería preguntarte sobre...', category: 'template' },
+    { text: 'La cosa es que...', category: 'template' },
+    { text: 'A lo que me refiero es...', category: 'template' },
+    { text: 'Si tuviera que elegir, diría que...', category: 'template' },
+    { text: 'Tal como yo lo veo...', category: 'template' },
+    { text: 'Lo que más me sorprendió fue...', category: 'template' },
+    { text: 'Para ser justos, el otro lado es...', category: 'template' },
+    { text: 'Mi primera reacción sincera fue...', category: 'template' },
+    { text: 'Lo más difícil de eso es...', category: 'template' },
+    { text: 'Lo que de verdad agradezco es...', category: 'template' },
+    { text: 'Mirándolo en retrospectiva, yo...', category: 'template' },
+    { text: 'Para mí, lo esencial es...', category: 'template' },
+    { text: 'Lo que más importa aquí es...', category: 'template' },
+  ],
+};
+
+export const PROMPTS: Record<Language, Record<DrillMode, PromptDef[]>> = { en: EN, es: ES };
+
+/** All seed prompt texts for a language+mode (used as an offline fallback). */
+export function promptTexts(language: Language, mode: DrillMode): string[] {
+  return PROMPTS[language][mode].map((p) => p.text);
+}
 
 export const PROMPTS_PER_SESSION: Record<SessionLength, number> = {
   quick: 3,
@@ -89,28 +158,43 @@ export const MAX_RECORDING_SECONDS: Record<DrillMode, number> = {
   sentence_completion: 20,
 };
 
-export function getPrompt(mode: DrillMode, index: number): string {
-  const list = PROMPTS[mode];
+export function getPrompt(language: Language, mode: DrillMode, index: number): string {
+  const list = PROMPTS[language][mode];
   return list[index % list.length].text;
 }
 
-export function getPromptCategory(mode: DrillMode, index: number): PromptCategory {
-  const list = PROMPTS[mode];
+export function getPromptCategory(
+  language: Language,
+  mode: DrillMode,
+  index: number
+): PromptCategory {
+  const list = PROMPTS[language][mode];
   return list[index % list.length].category;
 }
 
-export function promptsByCategory(mode: DrillMode, category: PromptCategory): PromptDef[] {
-  const inCategory = PROMPTS[mode].filter((p) => p.category === category);
-  return inCategory.length > 0 ? inCategory : PROMPTS[mode];
+export function promptsByCategory(
+  language: Language,
+  mode: DrillMode,
+  category: PromptCategory
+): PromptDef[] {
+  const all = PROMPTS[language][mode];
+  const inCategory = all.filter((p) => p.category === category);
+  return inCategory.length > 0 ? inCategory : all;
 }
 
 /** Prompt text for a coaching session locked to one category. */
-export function getCategoryPrompt(mode: DrillMode, category: PromptCategory, index: number): string {
-  const list = promptsByCategory(mode, category);
+export function getCategoryPrompt(
+  language: Language,
+  mode: DrillMode,
+  category: PromptCategory,
+  index: number
+): string {
+  const list = promptsByCategory(language, mode, category);
   return list[index % list.length].text;
 }
 
-// The one demo scenario shown during onboarding (screens 3 + 4).
+// The one demo scenario shown during onboarding (screens 3 + 4). Kept in
+// English — onboarding happens before/while a language is chosen.
 export const DEMO_SCENARIO = {
   label: '☕  ROLE-PLAY · CAFÉ',
   prompt:

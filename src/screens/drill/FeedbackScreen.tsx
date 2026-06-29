@@ -420,7 +420,7 @@ function Scorecard({
     };
   }, [metrics.score, reflexMs]);
 
-  const bestReflexMs = useAppStore((s) => s.bestReflexMs);
+  const bestReflexMs = useAppStore((s) => s.byLang[s.activeLanguage].bestReflexMs);
   const streakCurrent = useAppStore((s) => s.streak.current);
   const fillerSet = useMemo(() => {
     const flagged = (feedback?.filler_words_used ?? []).map((w) => w.toLowerCase());

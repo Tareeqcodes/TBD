@@ -15,6 +15,9 @@ import { coachTipFor } from '../lib/coaching';
 // --- Domain types --------------------------------------------------------
 
 export type DrillMode = 'speed_round' | 'sentence_completion';
+// The language the user is practising (NOT the app's UI language — chrome stays
+// English). Threaded into every prompt/transcription/grading call.
+export type Language = 'en' | 'es';
 export type Track = 'fluent' | 'anxiety';
 export type Focus = 'everyday' | 'work' | 'travel';
 export type SessionLength = 'quick' | 'standard';
@@ -86,17 +89,39 @@ export interface SessionOutcome {
   isStreakBest: boolean;
 }
 
-// The gamification fields backed up to the cloud as one JSON blob.
+// Gamification fields SHARED across languages (one JSON blob in the cloud).
 export interface GamificationSnapshot {
   xp: number;
   badges: BadgeId[];
-  bestFluencyScore: number | null;
-  bestCombo: number;
   quickReps: number;
   cleanFillerStreak: number;
-  reflexHistory: number[];
   totalReps: number;
 }
+
+// Per-language skill progress. `repLog` and `dailyPrompts` are local-only
+// (not cloud-synced); the numeric histories/bests ARE backed up per language.
+export interface LangProgress {
+  scoreHistory: number[];
+  reflexHistory: number[];
+  bestReflexMs: number | null;
+  bestFluencyScore: number | null;
+  bestCombo: number;
+  repLog: RepLogEntry[];
+  dailyPrompts: { date: string; prompts: string[] } | null;
+}
+
+// The cloud-synced subset of a language's progress (no local-only fields).
+export type LangProgressSnapshot = Omit<LangProgress, 'repLog' | 'dailyPrompts'>;
+
+export const emptyLangProgress = (): LangProgress => ({
+  scoreHistory: [],
+  reflexHistory: [],
+  bestReflexMs: null,
+  bestFluencyScore: null,
+  bestCombo: 0,
+  repLog: [],
+  dailyPrompts: null,
+});
 
 // --- Store ---------------------------------------------------------------
 
@@ -108,6 +133,10 @@ interface AppState {
   isSignedIn: boolean;
   userId: string | null;
 
+  // Practice language (target language the user wants to sound natural in).
+  activeLanguage: Language;
+  languages: Language[]; // which language courses are enabled
+
   isSubscribed: boolean;
   repsToday: number;
   repsTodayDate: string | null;
@@ -116,28 +145,22 @@ interface AppState {
   ttsEnabled: boolean;
   dailyReminderTime: string | null;
 
-  // Claude-generated morning warm-up prompts, cached per day.
-  dailyPrompts: { date: string; prompts: string[] } | null;
-
-  // Progress (persisted + cloud-synced)
+  // Progress — SHARED across languages (one habit, persisted + cloud-synced)
   streak: StreakState;
-  bestReflexMs: number | null;
-  scoreHistory: number[];
-  reflexHistory: number[];
   activeDays: string[];
 
-  // Gamification (persisted + cloud-synced)
+  // Gamification — SHARED across languages (persisted + cloud-synced)
   xp: number;
-  bestFluencyScore: number | null;
-  bestCombo: number;
   badges: BadgeId[];
   quickReps: number; // reps under the Quick Draw reflex threshold
   cleanFillerStreak: number; // consecutive zero-filler reps
   totalReps: number; // all-time completed reps
   lastRecapSeenDays: number; // activeDays.length when the last recap was viewed
 
-  // Adaptive coaching (Phase 3) — per-rep log + micro-coaching cooldown
-  repLog: RepLogEntry[];
+  // Per-language skill progress: bests, histories, repLog, daily prompts cache.
+  byLang: Record<Language, LangProgress>;
+
+  // Adaptive coaching — micro-coaching cooldown (shared)
   lastTipShownReps: number;
 
   // Transient session buffer (not persisted)
@@ -153,14 +176,15 @@ interface AppState {
   // --- actions ---
   setTrack: (track: Track) => void;
   setFocus: (focus: Focus) => void;
+  setActiveLanguage: (language: Language) => void;
+  setLanguages: (languages: Language[]) => void;
   setSignedIn: (value: boolean) => void;
   setUserId: (id: string | null) => void;
   hydrateProgress: (p: {
     streak: StreakState;
-    bestReflexMs: number | null;
-    scoreHistory: number[];
     activeDays: string[];
     gamification: GamificationSnapshot;
+    byLang: Record<Language, LangProgressSnapshot>;
   }) => void;
   completeOnboarding: () => void;
   setSubscribed: (value: boolean) => void;
@@ -201,6 +225,9 @@ export const useAppStore = create<AppState>()(
       isSignedIn: false,
       userId: null,
 
+      activeLanguage: 'en',
+      languages: ['en'],
+
       isSubscribed: false,
       repsToday: 0,
       repsTodayDate: null,
@@ -208,24 +235,18 @@ export const useAppStore = create<AppState>()(
       countdownSeconds: 3,
       ttsEnabled: false,
       dailyReminderTime: null,
-      dailyPrompts: null,
 
       streak: initialStreak,
-      bestReflexMs: null,
-      scoreHistory: [],
-      reflexHistory: [],
       activeDays: [],
 
       xp: 0,
-      bestFluencyScore: null,
-      bestCombo: 0,
       badges: [],
       quickReps: 0,
       cleanFillerStreak: 0,
       totalReps: 0,
       lastRecapSeenDays: 0,
 
-      repLog: [],
+      byLang: { en: emptyLangProgress(), es: emptyLangProgress() },
       lastTipShownReps: 0,
 
       combo: 0,
@@ -239,22 +260,36 @@ export const useAppStore = create<AppState>()(
 
       setTrack: (track) => set({ track }),
       setFocus: (focus) => set({ focus }),
+      setActiveLanguage: (language) => set({ activeLanguage: language }),
+      setLanguages: (languages) =>
+        set((s) => ({
+          languages: languages.length ? languages : ['en'],
+          // Keep the active language valid if it was just removed.
+          activeLanguage: languages.includes(s.activeLanguage)
+            ? s.activeLanguage
+            : (languages[0] ?? 'en'),
+        })),
       setSignedIn: (value) => set({ isSignedIn: value }),
       setUserId: (id) => set({ userId: id }),
       hydrateProgress: (p) =>
-        set({
-          streak: p.streak,
-          bestReflexMs: p.bestReflexMs,
-          scoreHistory: p.scoreHistory,
-          activeDays: p.activeDays,
-          xp: p.gamification.xp,
-          badges: p.gamification.badges,
-          bestFluencyScore: p.gamification.bestFluencyScore,
-          bestCombo: p.gamification.bestCombo,
-          quickReps: p.gamification.quickReps,
-          cleanFillerStreak: p.gamification.cleanFillerStreak,
-          reflexHistory: p.gamification.reflexHistory,
-          totalReps: p.gamification.totalReps,
+        set((s) => {
+          // Merge cloud per-language numbers in, preserving local-only fields
+          // (repLog, dailyPrompts cache) that aren't backed up.
+          const byLang = { ...s.byLang } as Record<Language, LangProgress>;
+          (Object.keys(p.byLang) as Language[]).forEach((lng) => {
+            const local = s.byLang[lng] ?? emptyLangProgress();
+            byLang[lng] = { ...local, ...p.byLang[lng] };
+          });
+          return {
+            streak: p.streak,
+            activeDays: p.activeDays,
+            xp: p.gamification.xp,
+            badges: p.gamification.badges,
+            quickReps: p.gamification.quickReps,
+            cleanFillerStreak: p.gamification.cleanFillerStreak,
+            totalReps: p.gamification.totalReps,
+            byLang,
+          };
         }),
       completeOnboarding: () => set({ hasCompletedOnboarding: true }),
       setSubscribed: (value) => set({ isSubscribed: value }),
@@ -262,7 +297,16 @@ export const useAppStore = create<AppState>()(
         set({ countdownSeconds: Math.min(5, Math.max(2, seconds)) }),
       toggleTts: () => set((s) => ({ ttsEnabled: !s.ttsEnabled })),
       setDailyReminderTime: (time) => set({ dailyReminderTime: time }),
-      setDailyPrompts: (date, prompts) => set({ dailyPrompts: { date, prompts } }),
+      setDailyPrompts: (date, prompts) =>
+        set((s) => ({
+          byLang: {
+            ...s.byLang,
+            [s.activeLanguage]: {
+              ...(s.byLang[s.activeLanguage] ?? emptyLangProgress()),
+              dailyPrompts: { date, prompts },
+            },
+          },
+        })),
       setDemoRep: (rep) => set({ demoRep: rep }),
 
       startSession: () =>
@@ -278,8 +322,9 @@ export const useAppStore = create<AppState>()(
       completeRep: (input) => {
         const { score, reflexMs, fillerCount } = input;
         const s = get();
-        const avgScore = mean(s.scoreHistory);
-        const avgReflex = mean(s.reflexHistory);
+        const lp = s.byLang[s.activeLanguage] ?? emptyLangProgress();
+        const avgScore = mean(lp.scoreHistory);
+        const avgReflex = mean(lp.reflexHistory);
 
         // Combo (within-session momentum)
         const clean = isCleanRep(reflexMs, fillerCount);
@@ -295,12 +340,12 @@ export const useAppStore = create<AppState>()(
         if (combo >= COMBO.threshold) xp += XP.comboBonus;
         const totalXp = s.xp + xp;
 
-        // Personal bests
+        // Personal bests (per-language)
         const newBestReflex =
-          reflexMs != null && (s.bestReflexMs == null || reflexMs < s.bestReflexMs);
+          reflexMs != null && (lp.bestReflexMs == null || reflexMs < lp.bestReflexMs);
         const newBestFluency =
-          score != null && (s.bestFluencyScore == null || score > s.bestFluencyScore);
-        const newBestCombo = combo > s.bestCombo && combo >= COMBO.threshold;
+          score != null && (lp.bestFluencyScore == null || score > lp.bestFluencyScore);
+        const newBestCombo = combo > lp.bestCombo && combo >= COMBO.threshold;
         const newBests: PersonalBest[] = [];
         if (newBestReflex) newBests.push('reflex');
         if (newBestFluency) newBests.push('fluency');
@@ -334,22 +379,28 @@ export const useAppStore = create<AppState>()(
           naturalnessIssueCount: input.naturalnessIssueCount ?? 0,
         };
 
+        // Per-language slice for the active language.
+        const nextLang: LangProgress = {
+          ...lp,
+          repLog: [...lp.repLog, entry].slice(-50),
+          bestReflexMs: newBestReflex ? reflexMs : lp.bestReflexMs,
+          bestFluencyScore: newBestFluency ? score : lp.bestFluencyScore,
+          bestCombo: Math.max(lp.bestCombo, combo),
+          scoreHistory:
+            score != null ? [...lp.scoreHistory, score].slice(-HISTORY_CAP) : lp.scoreHistory,
+          reflexHistory:
+            reflexMs != null ? [...lp.reflexHistory, reflexMs].slice(-HISTORY_CAP) : lp.reflexHistory,
+        };
+
         set({
-          repLog: [...s.repLog, entry].slice(-50),
+          byLang: { ...s.byLang, [s.activeLanguage]: nextLang },
           xp: totalXp,
           combo,
           sessionXp: s.sessionXp + xp,
           totalReps: s.totalReps + 1,
-          bestReflexMs: newBestReflex ? reflexMs : s.bestReflexMs,
-          bestFluencyScore: newBestFluency ? score : s.bestFluencyScore,
-          bestCombo: Math.max(s.bestCombo, combo),
           quickReps,
           cleanFillerStreak,
           badges: newBadges.length ? [...s.badges, ...newBadges] : s.badges,
-          scoreHistory:
-            score != null ? [...s.scoreHistory, score].slice(-HISTORY_CAP) : s.scoreHistory,
-          reflexHistory:
-            reflexMs != null ? [...s.reflexHistory, reflexMs].slice(-HISTORY_CAP) : s.reflexHistory,
           sessionScores: score != null ? [...s.sessionScores, score] : s.sessionScores,
           sessionReflexes: reflexMs != null ? [...s.sessionReflexes, reflexMs] : s.sessionReflexes,
           sessionNaturalness: input.naturalness
@@ -408,7 +459,7 @@ export const useAppStore = create<AppState>()(
         const s = get();
         // Rare by design — at least 5 reps between tips.
         if (s.totalReps - s.lastTipShownReps < 5) return null;
-        const tip = coachTipFor(s.repLog);
+        const tip = coachTipFor((s.byLang[s.activeLanguage] ?? emptyLangProgress()).repLog);
         if (!tip) return null;
         set({ lastTipShownReps: s.totalReps });
         return tip;
@@ -425,7 +476,36 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'tbd-app-store',
+      version: 1,
       storage: createJSONStorage(() => AsyncStorage),
+      // v0 → v1: per-language progress. Fold the old flat fields into byLang.en
+      // so existing users keep all their progress.
+      migrate: (persisted: any, fromVersion) => {
+        if (persisted && fromVersion < 1) {
+          persisted.byLang = {
+            en: {
+              scoreHistory: persisted.scoreHistory ?? [],
+              reflexHistory: persisted.reflexHistory ?? [],
+              bestReflexMs: persisted.bestReflexMs ?? null,
+              bestFluencyScore: persisted.bestFluencyScore ?? null,
+              bestCombo: persisted.bestCombo ?? 0,
+              repLog: persisted.repLog ?? [],
+              dailyPrompts: persisted.dailyPrompts ?? null,
+            },
+            es: emptyLangProgress(),
+          };
+          persisted.activeLanguage = persisted.activeLanguage ?? 'en';
+          persisted.languages = persisted.languages ?? ['en'];
+          delete persisted.scoreHistory;
+          delete persisted.reflexHistory;
+          delete persisted.bestReflexMs;
+          delete persisted.bestFluencyScore;
+          delete persisted.bestCombo;
+          delete persisted.repLog;
+          delete persisted.dailyPrompts;
+        }
+        return persisted;
+      },
       // Persist progress/settings/onboarding — not the transient session buffer.
       partialize: (s) => ({
         hasCompletedOnboarding: s.hasCompletedOnboarding,
@@ -433,27 +513,23 @@ export const useAppStore = create<AppState>()(
         focus: s.focus,
         isSignedIn: s.isSignedIn,
         userId: s.userId,
+        activeLanguage: s.activeLanguage,
+        languages: s.languages,
         isSubscribed: s.isSubscribed,
         repsToday: s.repsToday,
         repsTodayDate: s.repsTodayDate,
         countdownSeconds: s.countdownSeconds,
         ttsEnabled: s.ttsEnabled,
         dailyReminderTime: s.dailyReminderTime,
-        dailyPrompts: s.dailyPrompts,
         streak: s.streak,
-        bestReflexMs: s.bestReflexMs,
-        scoreHistory: s.scoreHistory,
-        reflexHistory: s.reflexHistory,
         activeDays: s.activeDays,
         xp: s.xp,
-        bestFluencyScore: s.bestFluencyScore,
-        bestCombo: s.bestCombo,
         badges: s.badges,
         quickReps: s.quickReps,
         cleanFillerStreak: s.cleanFillerStreak,
         totalReps: s.totalReps,
         lastRecapSeenDays: s.lastRecapSeenDays,
-        repLog: s.repLog,
+        byLang: s.byLang,
         lastTipShownReps: s.lastTipShownReps,
       }),
     }
@@ -461,3 +537,6 @@ export const useAppStore = create<AppState>()(
 );
 
 export { FREE_REPS_PER_DAY };
+
+/** The current practice language — for non-React call sites (services). */
+export const getActiveLanguage = (): Language => useAppStore.getState().activeLanguage;

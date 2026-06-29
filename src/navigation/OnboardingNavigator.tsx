@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { colors } from '../theme';
 import {
   WelcomeScreen,
+  LanguageSelectionScreen,
   EnableMicScreen,
   FirstScenarioScreen,
   ResultScreen,
@@ -24,6 +25,7 @@ export function OnboardingNavigator() {
       }}
     >
       <Stack.Screen name="Welcome" component={WelcomeScreen} />
+      <Stack.Screen name="LanguageSelection" component={LanguageSelectionScreen} />
       <Stack.Screen name="EnableMic" component={EnableMicScreen} />
       <Stack.Screen name="FirstScenario" component={FirstScenarioScreen} />
       <Stack.Screen name="Result" component={ResultScreen} />

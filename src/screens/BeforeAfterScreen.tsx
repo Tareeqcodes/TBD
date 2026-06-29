@@ -40,7 +40,7 @@ function findPair(repLog: RepLogEntry[]): { category: string; then: RepLogEntry;
 }
 
 export function BeforeAfterScreen(_props: Props) {
-  const repLog = useAppStore((s) => s.repLog);
+  const repLog = useAppStore((s) => s.byLang[s.activeLanguage].repLog);
   const pair = useMemo(() => findPair(repLog), [repLog]);
 
   useEffect(() => {

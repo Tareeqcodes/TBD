@@ -2,7 +2,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Screen, AppText, Button } from '../../components';
 import { colors, radius, spacing } from '../../theme';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStore, type Language } from '../../store/useAppStore';
+import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
 import { syncDailyReminder, notificationsSupported } from '../../services/notifications';
 
 // Daily-reminder presets (value = "HH:mm", null = off).
@@ -24,6 +25,8 @@ export function SettingsScreen() {
   const toggleTts = useAppStore((s) => s.toggleTts);
   const dailyReminderTime = useAppStore((s) => s.dailyReminderTime);
   const setDailyReminderTime = useAppStore((s) => s.setDailyReminderTime);
+  const languages = useAppStore((s) => s.languages);
+  const setLanguages = useAppStore((s) => s.setLanguages);
   const resetOnboarding = useAppStore((s) => s.resetOnboarding);
 
   const onPickReminder = (value: string | null) => {
@@ -31,9 +34,32 @@ export function SettingsScreen() {
     syncDailyReminder(value);
   };
 
+  const toggleLanguage = (lng: Language) => {
+    const next = languages.includes(lng)
+      ? languages.filter((l) => l !== lng)
+      : [...languages, lng];
+    if (next.length === 0) return; // always keep at least one
+    setLanguages(LANGUAGE_ORDER.filter((l) => next.includes(l)));
+  };
+
   return (
     <Screen scroll>
       <AppText variant="title">Settings</AppText>
+
+      <Section label="PRACTICE LANGUAGES">
+        {LANGUAGE_ORDER.map((lng) => {
+          const meta = LANGUAGE_META[lng];
+          return (
+            <Row key={lng} label={`${meta.flag}  ${meta.label}`}>
+              <Switch
+                value={languages.includes(lng)}
+                onValueChange={() => toggleLanguage(lng)}
+                accessibilityLabel={`Practise ${meta.label}`}
+              />
+            </Row>
+          );
+        })}
+      </Section>
 
       <Section label="FRAMING">
         <Row label="Fluent but freeze">

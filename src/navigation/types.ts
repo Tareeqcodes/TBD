@@ -7,6 +7,7 @@ import type { PromptCategory } from '../constants/prompts';
 // Track ("which sounds more like you") → main app.
 export type OnboardingStackParamList = {
   Welcome: undefined;
+  LanguageSelection: undefined;
   EnableMic: undefined;
   FirstScenario: undefined;
   Result: {

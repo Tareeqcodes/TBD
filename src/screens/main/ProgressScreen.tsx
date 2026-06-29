@@ -30,7 +30,7 @@ export function ProgressScreen() {
   const activeDays = useAppStore((s) => s.activeDays);
   const earnedBadges = useAppStore((s) => s.badges);
   const earnedSet = useMemo(() => new Set(earnedBadges), [earnedBadges]);
-  const repLog = useAppStore((s) => s.repLog);
+  const repLog = useAppStore((s) => s.byLang[s.activeLanguage].repLog);
   const isSubscribed = useAppStore((s) => s.isSubscribed);
   const canBeforeAfter = entitled(isSubscribed, 'before_after');
   const canDeepCoaching = entitled(isSubscribed, 'deep_coaching');

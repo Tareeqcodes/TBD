@@ -1,5 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { FEEDBACK_SCHEMA, SYSTEM_PROMPT } from './feedbackSchema.js';
+import { FEEDBACK_SCHEMA, systemPromptFor } from './feedbackSchema.js';
+
+// Practice languages. `whisper` is the OpenAI transcription language hint;
+// `name` is injected into the generation prompts. English is the default so
+// existing behaviour is unchanged when no language is sent.
+const LANGS = {
+  en: { name: 'English', whisper: 'en' },
+  es: { name: 'Spanish', whisper: 'es' },
+};
+const langOf = (code) => LANGS[code] || LANGS.en;
 
 // analyze-rep: receive a rep's audio (base64) → transcribe with Whisper →
 // grade retrieval speed with Claude → return structured feedback.
@@ -25,7 +34,7 @@ export default async ({ req, res, log, error }) => {
   // --- Action: generate fresh practice prompts (no audio) ---
   if (body.action === 'suggest_prompts') {
     try {
-      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning');
+      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language);
       return res.json({ status: 'ok', prompts });
     } catch (e) {
       error(`Prompt suggestion failed: ${e.message}`);
@@ -36,7 +45,7 @@ export default async ({ req, res, log, error }) => {
   // --- Action: generate a Live Conversation Prep cheat sheet (no audio) ---
   if (body.action === 'suggest_cheatsheet') {
     try {
-      const sheet = await suggestCheatsheet(body.scenario || 'a casual conversation');
+      const sheet = await suggestCheatsheet(body.scenario || 'a casual conversation', body.language);
       return res.json({ status: 'ok', ...sheet });
     } catch (e) {
       error(`Cheat sheet failed: ${e.message}`);
@@ -50,7 +59,8 @@ export default async ({ req, res, log, error }) => {
       const result = await converse(
         body.scenario || 'a casual conversation',
         Array.isArray(body.history) ? body.history : [],
-        body.audioBase64 || null
+        body.audioBase64 || null,
+        body.language
       );
       return res.json({ status: 'ok', ...result });
     } catch (e) {
@@ -64,7 +74,8 @@ export default async ({ req, res, log, error }) => {
     try {
       const debrief = await debriefConversation(
         body.scenario || '',
-        Array.isArray(body.userLines) ? body.userLines : []
+        Array.isArray(body.userLines) ? body.userLines : [],
+        body.language
       );
       return res.json({ status: 'ok', ...debrief });
     } catch (e) {
@@ -73,10 +84,11 @@ export default async ({ req, res, log, error }) => {
     }
   }
 
-  const { audioBase64, mimeType, mode, promptText, userId, subscribed } = body;
+  const { audioBase64, mimeType, mode, promptText, userId, subscribed, language } = body;
   if (!audioBase64) {
     return res.json({ status: 'error', message: 'Missing audio.' });
   }
+  const lang = langOf(language);
 
   // --- Server-side rep cap (authoritative; the client cap is bypassable) ---
   // Counts at entry, before any paid Whisper/Claude call, so the cap actually
@@ -95,7 +107,7 @@ export default async ({ req, res, log, error }) => {
   // --- 1. Whisper transcription ---
   let transcript;
   try {
-    transcript = await transcribe(audioBuffer, mimeType || 'audio/m4a');
+    transcript = await transcribe(audioBuffer, mimeType || 'audio/m4a', lang.whisper);
   } catch (e) {
     error(`Whisper failed: ${e.message}`);
     return res.json({ status: 'error', message: 'Transcription failed.' });
@@ -108,7 +120,7 @@ export default async ({ req, res, log, error }) => {
   // --- 2. Claude feedback (degrade gracefully — playback + transcript still useful) ---
   let feedback = null;
   try {
-    feedback = await gradeRep({ transcript, mode, promptText });
+    feedback = await gradeRep({ transcript, mode, promptText, language });
   } catch (e) {
     error(`Claude failed: ${e.message}`);
   }
@@ -116,13 +128,13 @@ export default async ({ req, res, log, error }) => {
   return res.json({ status: 'ok', transcript, feedback });
 };
 
-async function transcribe(audioBuffer, mimeType) {
+async function transcribe(audioBuffer, mimeType, langCode = 'en') {
   const form = new FormData();
   form.append('file', new Blob([audioBuffer], { type: mimeType }), 'rep.m4a');
   form.append('model', 'whisper-1');
   form.append('response_format', 'json');
-  // English-only for v1 (spec Section 10) — helps short-clip accuracy.
-  form.append('language', 'en');
+  // Hint Whisper at the target language — helps short-clip accuracy.
+  form.append('language', langCode);
 
   const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
     method: 'POST',
@@ -134,7 +146,7 @@ async function transcribe(audioBuffer, mimeType) {
   return data.text ?? '';
 }
 
-async function gradeRep({ transcript, mode, promptText }) {
+async function gradeRep({ transcript, mode, promptText, language }) {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const userPrompt = [
@@ -148,7 +160,7 @@ async function gradeRep({ transcript, mode, promptText }) {
   const message = await anthropic.messages.create({
     model: 'claude-opus-4-8',
     max_tokens: 1024,
-    system: SYSTEM_PROMPT,
+    system: systemPromptFor(language),
     // Naturalness/collocation judgment is subtler than the old classification —
     // medium effort improves it; still no extended thinking (latency).
     output_config: {
@@ -175,12 +187,12 @@ const PROMPTS_SCHEMA = {
 };
 
 const PROMPT_STYLES = {
-  morning: `Generate {n} short, open-ended English speaking warm-up prompts for a MORNING practice session.
+  morning: `Generate {n} short, open-ended {lang} speaking warm-up prompts for a MORNING practice session.
 - Conversational and light — the kind of question a friend might ask over coffee.
 - Varied: mix opinions, personal reflection, plans for the day, and easy "what do you think" questions.
 - Each answerable out loud in 30–45 seconds. Under ~12 words. No numbering.
 - Avoid clichés like "tell me about yourself".`,
-  curveball: `Generate {n} conversational "curveball" prompts that train someone to respond and steer a live conversation in English.
+  curveball: `Generate {n} conversational "curveball" prompts that train someone to respond and steer a live conversation in {lang}.
 - Each is a short thing SOMEONE SAYS TO the user that they must react to out loud — disagreement, a sudden topic change, a tricky question, a bold claim.
 - Format each as: a quote of what the other person says, then "— respond." e.g. "Your boss says: 'I don't think you're ready for this.' — respond."
 - Vary the social situations (work, friends, strangers, family). Realistic and a little challenging.
@@ -188,19 +200,24 @@ const PROMPT_STYLES = {
 };
 
 // Generate a fresh, varied set of speaking prompts (morning or curveball style).
-async function suggestPrompts(count, style) {
+async function suggestPrompts(count, style, language) {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const lang = langOf(language);
   const n = Math.min(Math.max(count, 3), 10);
-  const template = PROMPT_STYLES[style] ?? PROMPT_STYLES.morning;
+  const template = (PROMPT_STYLES[style] ?? PROMPT_STYLES.morning)
+    .replace('{n}', String(n))
+    .replace('{lang}', lang.name);
+  // Be explicit so the prompts come back IN the target language.
+  const langDirective = language === 'es' ? `\n\nWrite every prompt entirely in ${lang.name}.` : '';
   const message = await anthropic.messages.create({
     model: 'claude-opus-4-8',
     max_tokens: 700,
-    system: `${template.replace('{n}', String(n))}\n\nReturn only the JSON.`,
+    system: `${template}${langDirective}\n\nReturn only the JSON.`,
     output_config: {
       effort: 'low',
       format: { type: 'json_schema', schema: PROMPTS_SCHEMA },
     },
-    messages: [{ role: 'user', content: `Give me ${n} ${style} prompts.` }],
+    messages: [{ role: 'user', content: `Give me ${n} ${style} prompts in ${lang.name}.` }],
   });
   const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   const parsed = JSON.parse(text);
@@ -219,18 +236,21 @@ const CHEATSHEET_SCHEMA = {
 };
 
 // Live Conversation Prep: a cheat sheet tailored to the user's scenario.
-async function suggestCheatsheet(scenario) {
+async function suggestCheatsheet(scenario, language) {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const lang = langOf(language);
+  const langDirective =
+    language === 'es' ? `\n\nWrite every starter, follow-up, and phrase entirely in ${lang.name}.` : '';
   const message = await anthropic.messages.create({
     model: 'claude-opus-4-8',
     max_tokens: 900,
-    system: `You prep a fluent English speaker for a real upcoming conversation. Given their scenario, produce a short, natural cheat sheet.
+    system: `You prep a fluent ${lang.name} speaker for a real upcoming conversation. Given their scenario, produce a short, natural cheat sheet.
 
 - starters: 5 natural things THEY can say to open or carry the conversation. Sound like a real person, not a textbook.
 - followups: 5 good follow-up questions to ask the other person to keep it flowing.
 - phrases: 3 handy natural phrases/expressions useful in this specific situation.
 
-Everything must sound like how a native speaker would actually phrase it. Keep each item one short line. Return only the JSON.`,
+Everything must sound like how a native ${lang.name} speaker would actually phrase it. Keep each item one short line.${langDirective} Return only the JSON.`,
     output_config: {
       effort: 'low',
       format: { type: 'json_schema', schema: CHEATSHEET_SCHEMA },
@@ -260,13 +280,14 @@ const CONVERSE_SCHEMA = {
 
 // One turn of the live rehearsal partner: transcribe the user's spoken reply,
 // respond IN CHARACTER, and (only on a real naturalness issue) add a coach note.
-async function converse(scenario, history, audioBase64) {
+async function converse(scenario, history, audioBase64, language) {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const lang = langOf(language);
 
   let userTranscript = '';
   if (audioBase64) {
     const buf = Buffer.from(audioBase64, 'base64');
-    userTranscript = await transcribe(buf, 'audio/m4a');
+    userTranscript = await transcribe(buf, 'audio/m4a', lang.whisper);
   }
 
   const messages = [];
@@ -280,16 +301,21 @@ async function converse(scenario, history, audioBase64) {
       : '(Start the conversation with your opening line.)',
   });
 
-  const system = `You are role-playing the OTHER PERSON in this scenario, helping a fluent English learner rehearse a real upcoming conversation.
+  const langRules =
+    language === 'es'
+      ? `\n\nLANGUAGE: Speak and reply IN ${lang.name}. Set "better" in ${lang.name}, but write "coach_note" in ENGLISH (the learner's UI language).`
+      : '';
+
+  const system = `You are role-playing the OTHER PERSON in this scenario, helping a fluent ${lang.name} learner rehearse a real upcoming conversation.
 
 Scenario: ${scenario}
 
 Each turn:
 1) Reply IN CHARACTER as that person — natural, realistic, 1–2 sentences. Move the conversation forward; sometimes ask a question.
-2) Quietly act as a naturalness coach. ONLY if the user's latest line had a real naturalness / word-pairing issue (collocation, preposition, literal translation, stiff phrasing — NOT grammar nitpicks), set coach_note to a short, friendly tip and better to the natural rephrase. If their English already sounded natural, set BOTH coach_note and better to "" — do not invent issues, stay out of the way.
+2) Quietly act as a naturalness coach. ONLY if the user's latest line had a real naturalness / word-pairing issue (collocation, preposition, literal translation, stiff phrasing — NOT grammar nitpicks), set coach_note to a short, friendly tip and better to the natural rephrase. If their ${lang.name} already sounded natural, set BOTH coach_note and better to "" — do not invent issues, stay out of the way.
 3) Set done=true only once the conversation has reached a natural ending.
 
-For your opening line, coach_note and better are "".
+For your opening line, coach_note and better are "".${langRules}
 
 Return only the JSON.`;
 
@@ -337,10 +363,15 @@ const DEBRIEF_SCHEMA = {
 
 // End-of-rehearsal debrief — the naturalness engine aggregated over the user's
 // whole conversation.
-async function debriefConversation(scenario, userLines) {
+async function debriefConversation(scenario, userLines, language) {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const lang = langOf(language);
   const numbered = userLines.map((l, i) => `${i + 1}. ${l}`).join('\n');
-  const system = `You debrief a fluent English learner after a rehearsal conversation. Lens = NATURALNESS / word-choice (collocation, prepositions, literal translations, stiff/over-formal phrasing), NOT grammar.
+  const langRules =
+    language === 'es'
+      ? `\n\nLANGUAGE: "said" and "better" must be in ${lang.name}; write "issue", "summary", and "encouragement" in ENGLISH (the learner's UI language).`
+      : '';
+  const system = `You debrief a fluent ${lang.name} learner after a rehearsal conversation. Lens = NATURALNESS / word-choice (collocation, prepositions, literal translations, stiff/over-formal phrasing), NOT grammar.
 
 Scenario: ${scenario}
 
@@ -348,7 +379,7 @@ Given the user's lines (numbered), produce:
 - naturalness_rating: overall across the whole conversation.
 - moments: the few most useful specific fixes — what they "said", the "issue" type, and a "better" native version. Empty array if everything was natural.
 - summary: 1–2 sentences, honest, not over-flattering.
-- encouragement: one specific, warm line.
+- encouragement: one specific, warm line.${langRules}
 
 Return only the JSON.`;
   const message = await anthropic.messages.create({

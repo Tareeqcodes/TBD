@@ -1,5 +1,6 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
+import { getActiveLanguage } from '../store/useAppStore';
 
 export interface Cheatsheet {
   starters: string[];
@@ -35,7 +36,7 @@ export async function fetchCheatsheet(scenario: string): Promise<Cheatsheet> {
   try {
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify({ action: 'suggest_cheatsheet', scenario }),
+      JSON.stringify({ action: 'suggest_cheatsheet', scenario, language: getActiveLanguage() }),
       false
     );
     const parsed = JSON.parse(execution.responseBody || '{}');

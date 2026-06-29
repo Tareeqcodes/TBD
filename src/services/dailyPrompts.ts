@@ -1,30 +1,32 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
-import { useAppStore } from '../store/useAppStore';
-import { PROMPTS } from '../constants/prompts';
+import { useAppStore, getActiveLanguage } from '../store/useAppStore';
+import { promptTexts } from '../constants/prompts';
 
 const today = () => new Date().toISOString().slice(0, 10);
-const STATIC_FALLBACK = PROMPTS.speed_round.map((p) => p.text);
+// Offline fallback morning prompts, in the active practice language.
+const staticFallback = () => promptTexts(getActiveLanguage(), 'speed_round');
 
 // Returns today's morning warm-up prompts: cached if already fetched today,
 // else asks Claude (via the analyze-rep function) for a fresh set and caches it.
 // Always resolves to a usable list — falls back to the static pool on any issue.
 export async function ensureDailyPrompts(): Promise<string[]> {
   const store = useAppStore.getState();
-  const cached = store.dailyPrompts;
+  const cached = store.byLang[store.activeLanguage].dailyPrompts;
   if (cached && cached.date === today() && cached.prompts.length >= 3) {
     return cached.prompts;
   }
 
   if (!isAppwriteConfigured) {
-    store.setDailyPrompts(today(), STATIC_FALLBACK);
-    return STATIC_FALLBACK;
+    const fallback = staticFallback();
+    store.setDailyPrompts(today(), fallback);
+    return fallback;
   }
 
   try {
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify({ action: 'suggest_prompts', count: 6 }),
+      JSON.stringify({ action: 'suggest_prompts', count: 6, language: getActiveLanguage() }),
       false
     );
     const parsed = JSON.parse(execution.responseBody || '{}');
@@ -36,13 +38,15 @@ export async function ensureDailyPrompts(): Promise<string[]> {
     // fall through to fallback
   }
 
-  store.setDailyPrompts(today(), STATIC_FALLBACK);
-  return STATIC_FALLBACK;
+  const fallback = staticFallback();
+  store.setDailyPrompts(today(), fallback);
+  return fallback;
 }
 
 /** Today's cached prompts, or null if not fetched yet today. */
 export function todaysPrompts(): string[] | null {
-  const cached = useAppStore.getState().dailyPrompts;
+  const store = useAppStore.getState();
+  const cached = store.byLang[store.activeLanguage].dailyPrompts;
   return cached && cached.date === today() ? cached.prompts : null;
 }
 
@@ -60,7 +64,12 @@ export async function fetchCurveballs(count = 5): Promise<string[]> {
   try {
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify({ action: 'suggest_prompts', style: 'curveball', count }),
+      JSON.stringify({
+        action: 'suggest_prompts',
+        style: 'curveball',
+        count,
+        language: getActiveLanguage(),
+      }),
       false
     );
     const parsed = JSON.parse(execution.responseBody || '{}');

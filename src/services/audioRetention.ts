@@ -42,10 +42,11 @@ export async function pruneOrphanRecordings(): Promise<void> {
     const info = await FileSystem.getInfoAsync(DIR);
     if (!info.exists) return;
     const files = await FileSystem.readDirectoryAsync(DIR);
+    // Keep recordings referenced by ANY language's repLog.
+    const byLang = useAppStore.getState().byLang;
+    const allUris = Object.values(byLang).flatMap((lp) => lp.repLog.map((r) => r.audioUri));
     const keep = new Set(
-      useAppStore
-        .getState()
-        .repLog.map((r) => r.audioUri)
+      allUris
         .filter((u): u is string => !!u && u.startsWith(DIR))
         .map((u) => u.slice(DIR.length))
     );

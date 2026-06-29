@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -13,6 +13,7 @@ import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
 import { UNLOCK_ALL } from '../../config/features';
 import type { PromptCategory } from '../../constants/prompts';
+import { LANGUAGE_META } from '../../constants/languages';
 import { useAppStore } from '../../store/useAppStore';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 
@@ -34,11 +35,19 @@ export function HomeScreen({ navigation }: Props) {
   const lastRecapSeenDays = useAppStore((s) => s.lastRecapSeenDays);
   const recapReady = isRecapAvailable(activeDaysCount, lastRecapSeenDays);
 
-  const repLog = useAppStore((s) => s.repLog);
+  const repLog = useAppStore((s) => s.byLang[s.activeLanguage].repLog);
   const weak = useMemo(() => weakCategory(repLog), [repLog]);
 
+  const activeLanguage = useAppStore((s) => s.activeLanguage);
+  const languages = useAppStore((s) => s.languages);
+  const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
+
+  // Refetch the morning prompts for whichever language is active.
   useEffect(() => {
     ensureDailyPrompts();
+  }, [activeLanguage]);
+
+  useEffect(() => {
     pruneOrphanRecordings();
   }, []);
 
@@ -83,6 +92,30 @@ export function HomeScreen({ navigation }: Props) {
 
   return (
     <Screen scroll>
+      {/* Practice-language switcher — only when more than one is enabled. */}
+      {languages.length > 1 ? (
+        <View style={styles.langSwitch}>
+          {languages.map((lng) => {
+            const active = lng === activeLanguage;
+            const meta = LANGUAGE_META[lng];
+            return (
+              <Pressable
+                key={lng}
+                onPress={() => setActiveLanguage(lng)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`Practise ${meta.label}`}
+                style={[styles.langItem, active && styles.langItemActive]}
+              >
+                <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
+                  {meta.flag} {meta.short}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
       {/* Header: greeting + level/streak in one tidy row */}
       <View style={styles.header}>
         <View>
@@ -163,6 +196,23 @@ export function HomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  langSwitch: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.pill,
+    padding: 3,
+    gap: 3,
+    marginBottom: spacing.md,
+  },
+  langItem: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  langItemActive: {
+    backgroundColor: colors.accent,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

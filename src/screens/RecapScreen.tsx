@@ -19,13 +19,14 @@ export function RecapScreen({ navigation }: Props) {
   // Snapshot stats, then mark the recap seen so it won't resurface for a week.
   const stats = useMemo(() => {
     const s = useAppStore.getState();
+    const lp = s.byLang[s.activeLanguage];
     return computeRecap({
       activeDays: s.activeDays,
       totalReps: s.totalReps,
-      bestReflexMs: s.bestReflexMs,
-      bestCombo: s.bestCombo,
-      scoreHistory: s.scoreHistory,
-      repLog: s.repLog,
+      bestReflexMs: lp.bestReflexMs,
+      bestCombo: lp.bestCombo,
+      scoreHistory: lp.scoreHistory,
+      repLog: lp.repLog,
     });
   }, []);
   useEffect(() => {

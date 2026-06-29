@@ -1,6 +1,7 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import { audioUriToBase64 } from '../lib/audioFile';
+import { getActiveLanguage } from '../store/useAppStore';
 import type { NaturalnessRating } from '../types/feedback';
 
 export interface ConvTurn {
@@ -28,7 +29,7 @@ async function call(body: object): Promise<any | null> {
   try {
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify(body),
+      JSON.stringify({ ...body, language: getActiveLanguage() }),
       false
     );
     const parsed = JSON.parse(execution.responseBody || '{}');

@@ -30,12 +30,15 @@ export function logEvent(name: AnalyticsEvent, props?: Props): void {
   // Fire-and-forget — don't await, don't surface failures.
   void (async () => {
     try {
-      const userId = useAppStore.getState().userId ?? 'anon';
+      const { userId, activeLanguage } = useAppStore.getState();
+      // Every event carries the active practice language so the funnel is
+      // sliceable per course (en vs es).
+      const merged = { language: activeLanguage, ...props };
       await databases.createDocument(DB, COL, ID.unique(), {
         name,
-        userId,
+        userId: userId ?? 'anon',
         platform: Platform.OS,
-        props: props ? JSON.stringify(props) : null,
+        props: JSON.stringify(merged),
         ts: new Date().toISOString(),
       });
     } catch {

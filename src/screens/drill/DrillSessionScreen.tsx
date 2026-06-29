@@ -36,8 +36,9 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   const { mode, sessionLength, promptIndex = 0, coachCategory, ritual, customPrompts } =
     route.params;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
-  const dailyPrompts = useAppStore((s) => s.dailyPrompts);
+  const dailyPrompts = useAppStore((s) => s.byLang[s.activeLanguage].dailyPrompts);
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
+  const activeLanguage = useAppStore((s) => s.activeLanguage);
 
   // Prompt source priority: explicit custom list (rehearse / evening review) >
   // coaching category > today's generated morning prompts (ritual) > seed pool.
@@ -51,17 +52,17 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   const promptText = customList
     ? customList[promptIndex % customList.length]
     : coachCategory
-      ? getCategoryPrompt(mode, coachCategory, promptIndex)
+      ? getCategoryPrompt(activeLanguage, mode, coachCategory, promptIndex)
       : ritualPrompts
         ? ritualPrompts[promptIndex % ritualPrompts.length]
-        : getPrompt(mode, promptIndex);
+        : getPrompt(activeLanguage, mode, promptIndex);
   const promptCategory: string = customList
     ? 'unknown'
     : coachCategory
       ? coachCategory
       : ritualPrompts
         ? 'unknown'
-        : getPromptCategory(mode, promptIndex);
+        : getPromptCategory(activeLanguage, mode, promptIndex);
   const maxRecordingSeconds = MAX_RECORDING_SECONDS[mode];
 
   // Reset the per-session score/reflex buffer at the start of a session.
