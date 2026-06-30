@@ -78,7 +78,9 @@ export type RootStackParamList = {
 
   Recap: undefined;
   BeforeAfter: undefined;
-  Paywall: undefined;
+  // `required` = the hard gate after onboarding (no dismiss); undefined = a
+  // soft upsell opened from a locked feature (dismissible).
+  Paywall: { required?: boolean } | undefined;
 };
 
 declare global {

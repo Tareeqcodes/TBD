@@ -2,6 +2,7 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { colors } from '../theme';
 import { useAppStore } from '../store/useAppStore';
+import { entitled } from '../config/features';
 import { OnboardingNavigator } from './OnboardingNavigator';
 import { MainTabs } from './MainTabs';
 import {
@@ -33,6 +34,12 @@ const darkHeader = {
 // cards, and paywall live above the tabs so they present over the dashboard.
 export function RootNavigator() {
   const hasCompletedOnboarding = useAppStore((s) => s.hasCompletedOnboarding);
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
+
+  // Hard paywall: after the free onboarding demo, Pro is required to enter the
+  // app. Inert while UNLOCK_ALL=true (entitled() is always true), so dev/Expo Go
+  // is unaffected; flip UNLOCK_ALL=false in the production build to enforce it.
+  const needsPaywall = hasCompletedOnboarding && !entitled(isSubscribed);
 
   return (
     <Stack.Navigator
@@ -43,6 +50,13 @@ export function RootNavigator() {
     >
       {!hasCompletedOnboarding ? (
         <Stack.Screen name="Onboarding" component={OnboardingNavigator} />
+      ) : needsPaywall ? (
+        <Stack.Screen
+          name="Paywall"
+          component={PaywallScreen}
+          initialParams={{ required: true }}
+          options={{ gestureEnabled: false }}
+        />
       ) : (
         <Stack.Group>
           <Stack.Screen name="Main" component={MainTabs} />

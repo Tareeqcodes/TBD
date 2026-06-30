@@ -11,7 +11,7 @@ import { weakCategory } from '../../lib/coaching';
 import { ensureDailyPrompts } from '../../services/dailyPrompts';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
-import { UNLOCK_ALL } from '../../config/features';
+import { entitled } from '../../config/features';
 import type { PromptCategory } from '../../constants/prompts';
 import { LANGUAGE_META } from '../../constants/languages';
 import { useAppStore } from '../../store/useAppStore';
@@ -41,6 +41,8 @@ export function HomeScreen({ navigation }: Props) {
   const activeLanguage = useAppStore((s) => s.activeLanguage);
   const languages = useAppStore((s) => s.languages);
   const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
+  const locked = !entitled(isSubscribed);
 
   // Refetch the morning prompts for whichever language is active.
   useEffect(() => {
@@ -163,7 +165,7 @@ export function HomeScreen({ navigation }: Props) {
           icon="message-circle"
           title="Live Conversation Prep"
           subtitle="Cheat sheet + a live rehearsal coach."
-          locked={!UNLOCK_ALL}
+          locked={locked}
           onPress={() => {
             logEvent('home_card_tapped', { card: 'live_prep' });
             navigation.navigate('LiveConversationPrep');
@@ -173,7 +175,7 @@ export function HomeScreen({ navigation }: Props) {
           icon="moon"
           title="Evening Review"
           subtitle="React to conversational curveballs."
-          locked={!UNLOCK_ALL}
+          locked={locked}
           onPress={() => {
             logEvent('home_card_tapped', { card: 'evening_review' });
             navigation.navigate('EveningReview');

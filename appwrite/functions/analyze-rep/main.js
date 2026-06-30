@@ -19,7 +19,9 @@ const langOf = (code) => LANGS[code] || LANGS.en;
 // Optional cost controls (no-op until the usage DB/collection envs are set):
 //   USAGE_DATABASE_ID, USAGE_COLLECTION_ID  — collection attrs: userId(string),
 //                                             day(string), count(integer), cost(double)
-//   FREE_REPS_PER_DAY        — per-user daily graded-rep cap (default 5)
+//   FREE_REPS_PER_DAY        — per-user daily graded-rep cap, non-Pro (default 5)
+//   FAIR_USE_REPS_PER_DAY    — per-Pro-user daily graded-rep cap (default 25)
+//   FAIR_USE_CONVERSE_PER_DAY— per-Pro-user daily rehearsal-turn cap (default 20)
 //   GLOBAL_DAILY_BUDGET_USD  — hard ceiling on estimated AI spend/day across ALL
 //                              users and actions (default 25). The real backstop
 //                              is still a hard monthly cap in the OpenAI/Anthropic
@@ -413,6 +415,21 @@ const ACTION_COST = {
 
 const GLOBAL_KEY = '__global__';
 
+// Per-user daily ceilings. Pro users get a generous fair-use cap (so a cheap
+// annual sub can't run at a loss); the small free numbers mostly cover the free
+// onboarding demo rep. Actions not listed have no per-user cap (only the global
+// budget). Counted in a per-(user, action) row keyed `${userId}#${action}`.
+function perUserLimit(action, subscribed) {
+  if (subscribed) {
+    if (action === 'rep') return Number(process.env.FAIR_USE_REPS_PER_DAY ?? 25);
+    if (action === 'converse') return Number(process.env.FAIR_USE_CONVERSE_PER_DAY ?? 20);
+    return null;
+  }
+  if (action === 'rep') return Number(process.env.FREE_REPS_PER_DAY ?? 5);
+  if (action === 'converse') return 6;
+  return null;
+}
+
 async function findUsageDoc(db, dbId, colId, Query, userId, day) {
   const r = await db.listDocuments(dbId, colId, [
     Query.equal('userId', userId),
@@ -449,13 +466,14 @@ async function usageGuard({ req, userId, action, subscribed, log }) {
     const spent = g?.cost ?? 0;
     if (spent >= budget) return { limited: true };
 
-    // 2. Per-user daily graded-rep cap (free users only).
-    if (action === 'rep' && !subscribed && userId) {
-      const limit = Number(process.env.FREE_REPS_PER_DAY ?? 5);
-      const u = await findUsageDoc(db, dbId, colId, Query, userId, today);
+    // 2. Per-user daily cap (rep + rehearsal; free vs Pro fair-use limits).
+    const limit = userId ? perUserLimit(action, subscribed) : null;
+    if (limit != null) {
+      const key = `${userId}#${action}`;
+      const u = await findUsageDoc(db, dbId, colId, Query, key, today);
       if ((u?.count ?? 0) >= limit) return { limited: true };
       if (u) await db.updateDocument(dbId, colId, u.$id, { count: u.count + 1 });
-      else await db.createDocument(dbId, colId, ID.unique(), { userId, day: today, count: 1, cost: 0 });
+      else await db.createDocument(dbId, colId, ID.unique(), { userId: key, day: today, count: 1, cost: 0 });
     }
 
     // 3. Charge the global budget (pre-charge the estimate for this call).

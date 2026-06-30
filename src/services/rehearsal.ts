@@ -1,7 +1,8 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import { audioUriToBase64 } from '../lib/audioFile';
-import { getActiveLanguage, type Language } from '../store/useAppStore';
+import { getActiveLanguage, useAppStore, type Language } from '../store/useAppStore';
+import { entitled } from '../config/features';
 import type { NaturalnessRating } from '../types/feedback';
 
 // Partner dialogue shown when the function is unreachable — in the target
@@ -40,9 +41,15 @@ export interface Debrief {
 async function call(body: object): Promise<any | null> {
   if (!isAppwriteConfigured) return null;
   try {
+    const { userId, isSubscribed } = useAppStore.getState();
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify({ ...body, language: getActiveLanguage() }),
+      JSON.stringify({
+        ...body,
+        language: getActiveLanguage(),
+        userId,
+        subscribed: entitled(isSubscribed),
+      }),
       false
     );
     const parsed = JSON.parse(execution.responseBody || '{}');

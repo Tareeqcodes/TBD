@@ -1,37 +1,78 @@
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../components';
 import { colors, radius, spacing } from '../theme';
-import { FREE_REPS_PER_DAY, useAppStore } from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore';
+import {
+  getPlans,
+  purchase,
+  restore,
+  purchasesSupported,
+  type PlanOption,
+} from '../services/purchases';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Paywall'>;
 
 const BENEFITS = [
-  'Unlimited reps — drill as much as you want',
-  'Before/after voice comparison — hear yourself improve',
-  'Your full coaching-insights history',
+  'Unlimited speaking reps + AI naturalness coaching',
+  'Live rehearsal coach for real conversations',
+  'Evening Review curveballs + before/after voice',
+  'Every language — English, Spanish & more',
 ];
 
-// Screen 8. Triggered after the free daily rep cap. v1 uses a simple boolean
-// flag; a real payment processor follows (Build step 9). Authoritative cap is
-// enforced server-side.
-export function PaywallScreen({ navigation }: Props) {
+// Static fallback copy when live store prices aren't available (Expo Go / before
+// the RevenueCat key is set). Real prices come from the store offering.
+const FALLBACK_MONTHLY = '$4.99';
+const FALLBACK_ANNUAL = '$39.99';
+
+export function PaywallScreen({ route, navigation }: Props) {
+  const required = route.params?.required === true;
   const setSubscribed = useAppStore((s) => s.setSubscribed);
 
-  const subscribe = () => {
-    setSubscribed(true);
-    navigation.goBack();
+  const [plans, setPlans] = useState<PlanOption[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getPlans().then(setPlans);
+  }, []);
+
+  const onBuy = async (pkg: any) => {
+    setBusy(true);
+    const ok = await purchase(pkg);
+    setBusy(false);
+    if (ok && !required) navigation.goBack(); // required mode auto-switches to Main
   };
+
+  const onRestore = async () => {
+    setBusy(true);
+    const ok = await restore();
+    setBusy(false);
+    if (ok) {
+      if (!required) navigation.goBack();
+    } else {
+      Alert.alert('Nothing to restore', 'We couldn’t find an active subscription on this account.');
+    }
+  };
+
+  // Dev / Expo Go path: store IAP can't run, so let a developer continue.
+  const devContinue = () => {
+    setSubscribed(true);
+    if (!required) navigation.goBack();
+  };
+
+  const annual = plans?.find((p) => p.period === 'annual');
+  const monthly = plans?.find((p) => p.period === 'monthly');
+  const canPurchase = purchasesSupported && plans !== null && plans.length > 0;
 
   return (
     <Screen>
       <View style={styles.body}>
         <AppText variant="caption" color={colors.accent}>
-          {`YOU'VE HIT TODAY'S ${FREE_REPS_PER_DAY} FREE REPS`}
+          REFLEX PRO
         </AppText>
-        <AppText variant="title">Keep the reflex sharp</AppText>
+        <AppText variant="title">Sound natural in every conversation</AppText>
 
         <View style={styles.benefits}>
           {BENEFITS.map((b) => (
@@ -45,17 +86,89 @@ export function PaywallScreen({ navigation }: Props) {
             </View>
           ))}
         </View>
+
+        {plans === null ? (
+          <ActivityIndicator color={colors.accent} style={styles.loading} />
+        ) : (
+          <View style={styles.plans}>
+            <PlanCard
+              label="Annual"
+              price={annual?.priceString ?? FALLBACK_ANNUAL}
+              cadence="/year"
+              note="7-day free trial · best value"
+              highlighted
+              disabled={busy}
+              onPress={() => (canPurchase && annual ? onBuy(annual.pkg) : devContinue())}
+            />
+            <PlanCard
+              label="Monthly"
+              price={monthly?.priceString ?? FALLBACK_MONTHLY}
+              cadence="/month"
+              disabled={busy}
+              onPress={() => (canPurchase && monthly ? onBuy(monthly.pkg) : devContinue())}
+            />
+          </View>
+        )}
+
+        {!purchasesSupported ? (
+          <AppText variant="caption" color={colors.textFaint} center style={styles.devNote}>
+            Store purchases run in a dev/production build — this is a dev bypass.
+          </AppText>
+        ) : null}
       </View>
 
       <View style={styles.footer}>
-        <Button label="Go unlimited" onPress={subscribe} />
-        <Button
-          label="Not now"
-          variant="ghost"
-          onPress={() => navigation.goBack()}
-        />
+        {busy ? <ActivityIndicator color={colors.accent} /> : null}
+        <Button label="Restore purchases" variant="ghost" onPress={onRestore} disabled={busy} />
+        {!required ? (
+          <Button label="Not now" variant="ghost" onPress={() => navigation.goBack()} disabled={busy} />
+        ) : null}
       </View>
     </Screen>
+  );
+}
+
+function PlanCard({
+  label,
+  price,
+  cadence,
+  note,
+  highlighted,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  price: string;
+  cadence: string;
+  note?: string;
+  highlighted?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${price} ${cadence}${note ? `, ${note}` : ''}`}
+      style={[styles.plan, highlighted && styles.planHighlighted, disabled && styles.planDisabled]}
+    >
+      <View style={styles.planTop}>
+        <AppText variant="heading">{label}</AppText>
+        <AppText variant="heading" color={highlighted ? colors.accent : colors.text}>
+          {price}
+          <AppText variant="caption" color={colors.textMuted}>
+            {' '}
+            {cadence}
+          </AppText>
+        </AppText>
+      </View>
+      {note ? (
+        <AppText variant="caption" color={highlighted ? colors.accent : colors.textMuted}>
+          {note}
+        </AppText>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -72,7 +185,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.lg,
     gap: spacing.md,
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
   },
   benefitRow: {
     flexDirection: 'row',
@@ -81,7 +194,37 @@ const styles = StyleSheet.create({
   benefitText: {
     flex: 1,
   },
+  loading: {
+    marginTop: spacing.lg,
+  },
+  plans: {
+    gap: spacing.md,
+    marginTop: spacing.sm,
+  },
+  plan: {
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  planHighlighted: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  planDisabled: {
+    opacity: 0.5,
+  },
+  planTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  devNote: {
+    marginTop: spacing.sm,
+  },
   footer: {
     gap: spacing.sm,
+    alignItems: 'stretch',
   },
 });

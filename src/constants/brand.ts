@@ -1,7 +1,6 @@
-// Placeholder wordmark + tagline used on share cards and challenge messages.
-// Swap APP_NAME once the product name is finalized (currently "[App Name TBD]").
-export const APP_NAME = 'Reflex';
-export const APP_TAGLINE = 'Train your English speaking reflexes';
+// Wordmark + tagline used on share cards and challenge messages.
+export const APP_NAME = 'Reflex Learn';
+export const APP_TAGLINE = 'Sound natural in every conversation';
 
 // URL scheme for challenge deep links (matches app.json `expo.scheme`).
 export const APP_SCHEME = 'reflex';

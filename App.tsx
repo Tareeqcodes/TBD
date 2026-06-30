@@ -16,6 +16,7 @@ import { useAppStore } from './src/store/useAppStore';
 import { ensureSession } from './src/services/session';
 import { loadProgress, saveProgress, mergeProgress, startProgressSync, localSnapshot } from './src/services/progress';
 import { syncDailyReminder, configureNotifications } from './src/services/notifications';
+import { initPurchases } from './src/services/purchases';
 import { logEvent } from './src/services/analytics';
 import { colors } from './src/theme';
 
@@ -70,6 +71,9 @@ export default function App() {
       const store = useAppStore.getState();
       store.setUserId(userId);
       logEvent('app_open');
+      // Configure RevenueCat with the now-known userId + sync Pro entitlement
+      // (no-op in Expo Go / until an API key is set).
+      initPurchases();
 
       const local = localSnapshot();
       const cloud = await loadProgress(userId);
