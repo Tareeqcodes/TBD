@@ -43,7 +43,7 @@ export function LanguageSelectionScreen({ navigation }: Props) {
           Which language do you want to sound natural in?
         </AppText>
         <AppText variant="body" color={colors.textMuted} style={styles.sub}>
-          Pick one or more. You can switch anytime — each language keeps its own
+          Pick one or more. You can switch anytime  each language keeps its own
           progress.
         </AppText>
 

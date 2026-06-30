@@ -16,8 +16,15 @@ const langOf = (code) => LANGS[code] || LANGS.en;
 // Required function environment variables:
 //   OPENAI_API_KEY        — Whisper (OpenAI)
 //   ANTHROPIC_API_KEY     — Claude
-// Optional (server-side rep cap — spec Section 6/8; wire with auth in step 2):
-//   USAGE_DATABASE_ID, USAGE_COLLECTION_ID, FREE_REPS_PER_DAY (default 5)
+// Optional cost controls (no-op until the usage DB/collection envs are set):
+//   USAGE_DATABASE_ID, USAGE_COLLECTION_ID  — collection attrs: userId(string),
+//                                             day(string), count(integer), cost(double)
+//   FREE_REPS_PER_DAY        — per-user daily graded-rep cap (default 5)
+//   GLOBAL_DAILY_BUDGET_USD  — hard ceiling on estimated AI spend/day across ALL
+//                              users and actions (default 25). The real backstop
+//                              is still a hard monthly cap in the OpenAI/Anthropic
+//                              consoles — this just bounds normal/abusive usage.
+//   The dynamic API key (x-appwrite-key) needs databases.read + databases.write.
 //
 // (Audio arrives inline as base64 — no Storage bucket needed. Expo SDK 54+'s
 // fetch can't do React Native multipart uploads, so the client sends bytes
@@ -34,6 +41,8 @@ export default async ({ req, res, log, error }) => {
   // --- Action: generate fresh practice prompts (no audio) ---
   if (body.action === 'suggest_prompts') {
     try {
+      const guard = await usageGuard({ req, action: 'suggest_prompts', subscribed: body.subscribed, log });
+      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
       const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language);
       return res.json({ status: 'ok', prompts });
     } catch (e) {
@@ -45,6 +54,8 @@ export default async ({ req, res, log, error }) => {
   // --- Action: generate a Live Conversation Prep cheat sheet (no audio) ---
   if (body.action === 'suggest_cheatsheet') {
     try {
+      const guard = await usageGuard({ req, action: 'suggest_cheatsheet', subscribed: body.subscribed, log });
+      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
       const sheet = await suggestCheatsheet(body.scenario || 'a casual conversation', body.language);
       return res.json({ status: 'ok', ...sheet });
     } catch (e) {
@@ -56,6 +67,8 @@ export default async ({ req, res, log, error }) => {
   // --- Action: one turn of the live rehearsal partner (audio optional) ---
   if (body.action === 'converse') {
     try {
+      const guard = await usageGuard({ req, action: 'converse', subscribed: body.subscribed, log });
+      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
       const result = await converse(
         body.scenario || 'a casual conversation',
         Array.isArray(body.history) ? body.history : [],
@@ -72,6 +85,8 @@ export default async ({ req, res, log, error }) => {
   // --- Action: end-of-rehearsal naturalness debrief (no audio) ---
   if (body.action === 'debrief_conversation') {
     try {
+      const guard = await usageGuard({ req, action: 'debrief', subscribed: body.subscribed, log });
+      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
       const debrief = await debriefConversation(
         body.scenario || '',
         Array.isArray(body.userLines) ? body.userLines : [],
@@ -90,17 +105,9 @@ export default async ({ req, res, log, error }) => {
   }
   const lang = langOf(language);
 
-  // --- Server-side rep cap (authoritative; the client cap is bypassable) ---
-  // Counts at entry, before any paid Whisper/Claude call, so the cap actually
-  // bounds API spend. Paid users are exempt.
-  if (!subscribed) {
-    try {
-      const capped = await checkRepCap(req, userId, log);
-      if (capped) return res.json({ status: 'rep_limit' });
-    } catch (e) {
-      log(`Rep-cap check skipped: ${e.message}`);
-    }
-  }
+  // --- Server-side cost guard (per-user rep cap + global daily budget) ---
+  const repGuard = await usageGuard({ req, userId, action: 'rep', subscribed, log });
+  if (repGuard.limited) return res.json({ status: 'rep_limit' });
 
   const audioBuffer = Buffer.from(audioBase64, 'base64');
 
@@ -158,7 +165,7 @@ async function gradeRep({ transcript, mode, promptText, language }) {
   ].join('\n');
 
   const message = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: 'claude-sonnet-4-6',
     max_tokens: 1024,
     system: systemPromptFor(language),
     // Naturalness/collocation judgment is subtler than the old classification —
@@ -210,7 +217,7 @@ async function suggestPrompts(count, style, language) {
   // Be explicit so the prompts come back IN the target language.
   const langDirective = language === 'es' ? `\n\nWrite every prompt entirely in ${lang.name}.` : '';
   const message = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: 'claude-sonnet-4-6',
     max_tokens: 700,
     system: `${template}${langDirective}\n\nReturn only the JSON.`,
     output_config: {
@@ -242,7 +249,7 @@ async function suggestCheatsheet(scenario, language) {
   const langDirective =
     language === 'es' ? `\n\nWrite every starter, follow-up, and phrase entirely in ${lang.name}.` : '';
   const message = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: 'claude-sonnet-4-6',
     max_tokens: 900,
     system: `You prep a fluent ${lang.name} speaker for a real upcoming conversation. Given their scenario, produce a short, natural cheat sheet.
 
@@ -320,7 +327,7 @@ For your opening line, coach_note and better are "".${langRules}
 Return only the JSON.`;
 
   const message = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: 'claude-sonnet-4-6',
     max_tokens: 512,
     system,
     output_config: { effort: 'low', format: { type: 'json_schema', schema: CONVERSE_SCHEMA } },
@@ -383,7 +390,7 @@ Given the user's lines (numbered), produce:
 
 Return only the JSON.`;
   const message = await anthropic.messages.create({
-    model: 'claude-opus-4-8',
+    model: 'claude-sonnet-4-6',
     max_tokens: 1024,
     system,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: DEBRIEF_SCHEMA } },
@@ -393,37 +400,77 @@ Return only the JSON.`;
   return JSON.parse(text);
 }
 
-// Returns true when the user is over the free daily cap. No-ops unless the
-// usage DB/collection envs are set AND a userId is provided (anonymous session).
-// The dynamic API key needs databases.read + databases.write scopes.
-async function checkRepCap(req, userId, log) {
-  const dbId = process.env.USAGE_DATABASE_ID;
-  const colId = process.env.USAGE_COLLECTION_ID;
-  if (!dbId || !colId || !userId) return false;
+// Rough per-action cost estimate (USD) for the global daily budget. Whisper is
+// cheap; Sonnet output dominates. These are deliberately a touch conservative —
+// the goal is a spend ceiling, not exact accounting.
+const ACTION_COST = {
+  rep: 0.02, // Whisper + Sonnet grade
+  converse: 0.012, // Whisper + Sonnet (low) per turn
+  debrief: 0.015, // Sonnet (medium)
+  suggest_cheatsheet: 0.012,
+  suggest_prompts: 0.008,
+};
 
-  const { Client, Databases, ID, Query } = await import('node-appwrite');
-  const apiKey = req.headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY;
-  const client = new Client()
-    .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
-    .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
-    .setKey(apiKey);
-  const db = new Databases(client);
-  const limit = Number(process.env.FREE_REPS_PER_DAY ?? 5);
-  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+const GLOBAL_KEY = '__global__';
 
-  const existing = await db.listDocuments(dbId, colId, [
+async function findUsageDoc(db, dbId, colId, Query, userId, day) {
+  const r = await db.listDocuments(dbId, colId, [
     Query.equal('userId', userId),
-    Query.equal('day', today),
+    Query.equal('day', day),
     Query.limit(1),
   ]);
+  return r.total > 0 ? r.documents[0] : null;
+}
 
-  if (existing.total > 0) {
-    const doc = existing.documents[0];
-    if (doc.count >= limit) return true;
-    await db.updateDocument(dbId, colId, doc.$id, { count: doc.count + 1 });
-    return false;
+// Server-side cost guard (authoritative; the client cap is bypassable). Counts
+// BEFORE any paid Whisper/Claude call so it actually bounds spend. Enforces:
+//   1. a global daily budget across ALL users + actions (the launch safety net),
+//   2. a per-user daily graded-rep cap (rep action, free users only).
+// No-ops (allows everything) unless the usage DB/collection envs are configured.
+async function usageGuard({ req, userId, action, subscribed, log }) {
+  const dbId = process.env.USAGE_DATABASE_ID;
+  const colId = process.env.USAGE_COLLECTION_ID;
+  if (!dbId || !colId) return { limited: false };
+
+  try {
+    const { Client, Databases, ID, Query } = await import('node-appwrite');
+    const apiKey = req.headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY;
+    const client = new Client()
+      .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
+      .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
+      .setKey(apiKey);
+    const db = new Databases(client);
+    const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+    const budget = Number(process.env.GLOBAL_DAILY_BUDGET_USD ?? 25);
+    const cost = ACTION_COST[action] ?? 0.02;
+
+    // 1. Global daily budget (covers every user and action).
+    const g = await findUsageDoc(db, dbId, colId, Query, GLOBAL_KEY, today);
+    const spent = g?.cost ?? 0;
+    if (spent >= budget) return { limited: true };
+
+    // 2. Per-user daily graded-rep cap (free users only).
+    if (action === 'rep' && !subscribed && userId) {
+      const limit = Number(process.env.FREE_REPS_PER_DAY ?? 5);
+      const u = await findUsageDoc(db, dbId, colId, Query, userId, today);
+      if ((u?.count ?? 0) >= limit) return { limited: true };
+      if (u) await db.updateDocument(dbId, colId, u.$id, { count: u.count + 1 });
+      else await db.createDocument(dbId, colId, ID.unique(), { userId, day: today, count: 1, cost: 0 });
+    }
+
+    // 3. Charge the global budget (pre-charge the estimate for this call).
+    if (g) await db.updateDocument(dbId, colId, g.$id, { cost: spent + cost });
+    else
+      await db.createDocument(dbId, colId, ID.unique(), {
+        userId: GLOBAL_KEY,
+        day: today,
+        count: 0,
+        cost,
+      });
+
+    return { limited: false };
+  } catch (e) {
+    log(`Usage guard skipped: ${e.message}`);
+    return { limited: false }; // never block on a guard failure
   }
-
-  await db.createDocument(dbId, colId, ID.unique(), { userId, day: today, count: 1 });
-  return false;
 }

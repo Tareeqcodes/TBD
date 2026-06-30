@@ -133,7 +133,7 @@ function Recorder({
             </AppText>
           </View>
           <AppText variant="caption" color={colors.textFaint} center>
-            Get ready — start speaking when the mic goes live.
+            Get ready  start speaking when the mic goes live.
           </AppText>
         </>
       ) : (
