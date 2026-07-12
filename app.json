@@ -50,7 +50,7 @@
       "appwriteProgressCollectionId": "dbprogress",
       "appwriteEventsCollectionId": "dbevents",
       "revenueCatApiKeyIos": "REPLACE_WITH_REVENUECAT_IOS_KEY",
-      "revenueCatApiKeyAndroid": "test_aapIFGxOFlfpnDwNxVQElzLbpsC",
+      "revenueCatApiKeyAndroid": "goog_crUUMFsROgIfjlvuKxndhNoXXfa",
       "eas": {
         "projectId": "96d0177d-c542-493c-b10d-7c1528b08fdd"
       }

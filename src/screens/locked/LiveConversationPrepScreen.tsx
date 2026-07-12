@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing, typography } from '../../theme';
+import { colors, radius, spacing, typography, useThemedStyles } from '../../theme';
 import { fetchCheatsheet, type Cheatsheet } from '../../services/cheatsheet';
 import type { RootStackParamList } from '../../navigation/types';
 
@@ -16,7 +16,10 @@ const SCENARIOS = [
   'Networking event',
 ];
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function LiveConversationPrepScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const [selected, setSelected] = useState<string | null>(null);
   const [custom, setCustom] = useState('');
   const [loading, setLoading] = useState(false);
@@ -130,7 +133,7 @@ function Section({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   intro: { marginTop: spacing.xs },
   list: {
     flexDirection: 'row',

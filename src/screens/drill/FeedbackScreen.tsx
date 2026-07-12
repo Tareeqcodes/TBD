@@ -7,7 +7,7 @@ import {
   useAudioPlayerStatus,
 } from 'expo-audio';
 import { Screen, AppText, Button, Tag, Icon } from '../../components';
-import { colors, radius, shadows, spacing, typography } from '../../theme';
+import { colors, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
 import { useAppStore, type RepOutcome } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import { persistRecording } from '../../services/audioRetention';
@@ -124,7 +124,12 @@ const LOADING_MESSAGES = [
 // highlighted when Claude explicitly flagged them as fillers.
 const DISFLUENCIES = ['um', 'uh', 'uhh', 'umm', 'er', 'erm', 'ah', 'hmm', 'mm', 'mhm'];
 
+// Rebuilt per theme by the root screen; child components read the current value
+// (React renders the parent — and this reassignment — before its children).
+let styles: ReturnType<typeof makeStyles>;
+
 export function FeedbackScreen({ route, navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const {
     mode,
     sessionLength,
@@ -766,7 +771,7 @@ function Notice({ tone, title, body }: { tone: string; title: string; body: stri
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   playback: {
     backgroundColor: colors.surfaceAlt,
     borderRadius: radius.md,

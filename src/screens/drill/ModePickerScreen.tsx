@@ -2,14 +2,17 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Card, Button } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import type { DrillMode, SessionLength } from '../../store/useAppStore';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ModePicker'>;
 
 // Screen 3. Modes are explicitly separate — never blended in one session.
+let styles: ReturnType<typeof makeStyles>;
+
 export function ModePickerScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const [mode, setMode] = useState<DrillMode>('speed_round');
   const [length, setLength] = useState<SessionLength>('quick');
 
@@ -69,7 +72,7 @@ export function ModePickerScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   cards: {
     gap: spacing.md,
     marginTop: spacing.lg,

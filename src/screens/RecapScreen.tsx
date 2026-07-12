@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../components';
-import { colors, radius, spacing } from '../theme';
+import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { formatReflex } from '../lib/metrics';
 import { computeRecap, RECAP_INTERVAL_DAYS } from '../lib/recap';
 import { ShareCard } from '../components/ShareCard';
@@ -13,7 +13,10 @@ import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Recap'>;
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function RecapScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const markRecapSeen = useAppStore((s) => s.markRecapSeen);
 
   // Snapshot stats, then mark the recap seen so it won't resurface for a week.
@@ -121,7 +124,7 @@ function RecapStat({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   title: {
     marginTop: spacing.sm,
     marginBottom: spacing.lg,

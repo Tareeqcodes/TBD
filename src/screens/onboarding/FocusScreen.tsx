@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { useAppStore, type Focus } from '../../store/useAppStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
@@ -14,7 +14,10 @@ const OPTIONS: { key: Focus; icon: string; title: string; sub: string }[] = [
   { key: 'travel', icon: '✈️', title: 'Travel', sub: 'Airports, hotels, getting around' },
 ];
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function FocusScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const setFocus = useAppStore((s) => s.setFocus);
   const [selected, setSelected] = useState<Focus | null>(null);
 
@@ -63,7 +66,7 @@ export function FocusScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   sub: {
     marginTop: spacing.xs,
     marginBottom: spacing.lg,

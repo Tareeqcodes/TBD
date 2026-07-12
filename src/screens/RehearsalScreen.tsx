@@ -9,7 +9,7 @@ import {
 } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { Screen, AppText, Button, Tag } from '../components';
-import { colors, radius, spacing } from '../theme';
+import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { naturalnessLabel } from '../lib/metrics';
 import { useAppStore } from '../store/useAppStore';
 import { speechTag } from '../constants/languages';
@@ -39,7 +39,11 @@ type Phase = 'opening' | 'idle' | 'recording' | 'thinking' | 'done';
 const toneColor = (tone: 'success' | 'warning' | 'danger') =>
   tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.record;
 
+// Rebuilt per theme by the root screen; child components read the current value.
+let styles: ReturnType<typeof makeStyles>;
+
 export function RehearsalScreen({ route, navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const { scenario } = route.params;
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
@@ -290,7 +294,7 @@ function DebriefCard({ debrief }: { debrief: Debrief }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   container: { flex: 1 },
   list: { flex: 1, marginTop: spacing.md },
   listContent: { gap: spacing.sm, paddingBottom: spacing.md },

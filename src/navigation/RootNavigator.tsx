@@ -1,6 +1,6 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import { useAppStore } from '../store/useAppStore';
 import { entitled } from '../config/features';
 import { OnboardingNavigator } from './OnboardingNavigator';
@@ -21,20 +21,21 @@ import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-// Shared options for the few screens that show a back-arrow header.
-const darkHeader = {
-  headerShown: true,
-  title: '',
-  headerTintColor: colors.text,
-  headerStyle: { backgroundColor: colors.background },
-  headerShadowVisible: false,
-} as const;
-
 // Onboarding swaps to the main app once completed. The drill flow, locked
 // cards, and paywall live above the tabs so they present over the dashboard.
 export function RootNavigator() {
+  const colors = useColors();
   const hasCompletedOnboarding = useAppStore((s) => s.hasCompletedOnboarding);
   const isSubscribed = useAppStore((s) => s.isSubscribed);
+
+  // Shared options for the few screens that show a back-arrow header.
+  const darkHeader = {
+    headerShown: true,
+    title: '',
+    headerTintColor: colors.text,
+    headerStyle: { backgroundColor: colors.background },
+    headerShadowVisible: false,
+  } as const;
 
   // Hard paywall: after the free onboarding demo, Pro is required to enter the
   // app. Inert while UNLOCK_ALL=true (entitled() is always true), so dev/Expo Go

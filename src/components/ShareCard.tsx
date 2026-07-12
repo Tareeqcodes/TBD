@@ -1,7 +1,7 @@
 import React, { forwardRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText } from './Text';
-import { colors, fonts, spacing } from '../theme';
+import { lightColors, fonts, spacing } from '../theme';
 import { APP_NAME, APP_TAGLINE } from '../constants/brand';
 
 export interface ShareCardProps {
@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
   card: {
     width: 360,
     height: 640,
-    backgroundColor: colors.accent,
+    backgroundColor: lightColors.accent,
     padding: spacing.xl,
     justifyContent: 'space-between',
   },
@@ -60,10 +60,10 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 6,
-    backgroundColor: colors.onAccent,
+    backgroundColor: lightColors.onAccent,
   },
   wordmark: {
-    color: colors.onAccent,
+    color: lightColors.onAccent,
     fontSize: 22,
     fontFamily: fonts.bold,
     letterSpacing: 0.5,
@@ -73,32 +73,32 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   eyebrow: {
-    color: colors.accentSoft,
+    color: lightColors.accentSoft,
     fontSize: 16,
     fontFamily: fonts.semibold,
     letterSpacing: 1.5,
     marginBottom: spacing.sm,
   },
   value: {
-    color: colors.onAccent,
+    color: lightColors.onAccent,
     fontSize: 96,
     fontFamily: fonts.extrabold,
     letterSpacing: -2,
   },
   unit: {
-    color: colors.onAccent,
+    color: lightColors.onAccent,
     fontSize: 22,
     fontFamily: fonts.medium,
     marginTop: spacing.xs,
   },
   caption: {
-    color: colors.onAccent,
+    color: lightColors.onAccent,
     fontSize: 24,
     fontFamily: fonts.semibold,
     marginTop: spacing.xl,
   },
   footer: {
-    color: colors.accentSoft,
+    color: lightColors.accentSoft,
     fontSize: 15,
     fontFamily: fonts.medium,
   },

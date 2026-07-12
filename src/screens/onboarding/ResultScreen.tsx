@@ -7,7 +7,7 @@ import {
   useAudioPlayerStatus,
 } from 'expo-audio';
 import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { demoScenario } from '../../constants/prompts';
 import { flowWpm } from '../../lib/metrics';
 import { useAppStore } from '../../store/useAppStore';
@@ -18,7 +18,11 @@ import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'Result'>;
 
+// Rebuilt per theme by the root screen; child components read the current value.
+let styles: ReturnType<typeof makeStyles>;
+
 export function ResultScreen({ route, navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const { audioUri, reflexMs, durationMs } = route.params;
   const setSignedIn = useAppStore((s) => s.setSignedIn);
 
@@ -244,7 +248,7 @@ function Notice({ tone, title, body }: { tone: string; title: string; body: stri
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   playback: { marginTop: spacing.md },
   loading: {
     backgroundColor: colors.surface,

@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Card } from '../../components';
-import { colors, spacing } from '../../theme';
+import { colors, spacing, useThemedStyles } from '../../theme';
 import { useAppStore, type Track } from '../../store/useAppStore';
 import { logEvent } from '../../services/analytics';
 import type { OnboardingStackParamList } from '../../navigation/types';
@@ -10,7 +10,10 @@ import type { OnboardingStackParamList } from '../../navigation/types';
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'TrackSelection'>;
 
 // Same engine, different framing. This flag only tunes microcopy tone later.
+let styles: ReturnType<typeof makeStyles>;
+
 export function TrackSelectionScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const setTrack = useAppStore((s) => s.setTrack);
   const completeOnboarding = useAppStore((s) => s.completeOnboarding);
 
@@ -47,7 +50,7 @@ export function TrackSelectionScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   header: {
     gap: spacing.sm,
     marginBottom: spacing.xl,

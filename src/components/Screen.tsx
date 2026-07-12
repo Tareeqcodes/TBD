@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, View, ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, spacing } from '../theme';
+import { colors, spacing, useThemedStyles } from '../theme';
 
 interface ScreenProps {
   children: React.ReactNode;
@@ -13,6 +13,7 @@ interface ScreenProps {
 
 /** Consistent safe-area background wrapper used by every screen. */
 export function Screen({ children, center, scroll, style }: ScreenProps) {
+  const styles = useThemedStyles(makeStyles);
   const inner = (
     <View
       style={[
@@ -41,7 +42,7 @@ export function Screen({ children, center, scroll, style }: ScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: colors.background,

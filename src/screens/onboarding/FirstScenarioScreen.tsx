@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { demoScenario } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
 import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
@@ -20,7 +20,10 @@ function fmt(ms: number): string {
   return `0:${Math.floor(ms / 1000).toString().padStart(2, '0')}`;
 }
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function FirstScenarioScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
   const demo = demoScenario(activeLanguage);
@@ -176,7 +179,7 @@ function Recorder({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,

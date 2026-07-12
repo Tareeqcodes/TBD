@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { formatReflex, naturalnessLabel, worstNaturalness } from '../../lib/metrics';
 import { levelFromXp } from '../../lib/gamification';
 import { badgeById } from '../../lib/badges';
@@ -18,7 +18,10 @@ type Props = NativeStackScreenProps<RootStackParamList, 'SessionSummary'>;
 const toneColor = (tone: 'success' | 'warning' | 'danger') =>
   tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.record;
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function SessionSummaryScreen({ route, navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const { repsCompleted } = route.params;
 
   // Snapshot the session stats before the streak/session math runs.
@@ -180,7 +183,7 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   hero: {
     alignItems: 'center',
     gap: spacing.sm,

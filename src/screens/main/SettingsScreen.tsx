@@ -1,8 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing } from '../../theme';
-import { useAppStore, type Language } from '../../store/useAppStore';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { useAppStore, type Language, type ThemePreference } from '../../store/useAppStore';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
 import { syncDailyReminder, notificationsSupported } from '../../services/notifications';
 
@@ -16,7 +16,15 @@ const REMINDER_OPTIONS: { label: string; value: string | null }[] = [
 ];
 
 // Screen 9. Track framing, countdown duration (2–5s), notifications.
+// Appearance options for the theme segmented control.
+const THEME_OPTIONS: { label: string; value: ThemePreference }[] = [
+  { label: 'System', value: 'system' },
+  { label: 'Light', value: 'light' },
+  { label: 'Dark', value: 'dark' },
+];
+
 export function SettingsScreen() {
+  const styles = useThemedStyles(makeStyles);
   const track = useAppStore((s) => s.track);
   const setTrack = useAppStore((s) => s.setTrack);
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
@@ -27,6 +35,8 @@ export function SettingsScreen() {
   const setDailyReminderTime = useAppStore((s) => s.setDailyReminderTime);
   const languages = useAppStore((s) => s.languages);
   const setLanguages = useAppStore((s) => s.setLanguages);
+  const themePreference = useAppStore((s) => s.themePreference);
+  const setThemePreference = useAppStore((s) => s.setThemePreference);
   const resetOnboarding = useAppStore((s) => s.resetOnboarding);
 
   const onPickReminder = (value: string | null) => {
@@ -45,6 +55,28 @@ export function SettingsScreen() {
   return (
     <Screen scroll>
       <AppText variant="title">Settings</AppText>
+
+      <Section label="APPEARANCE">
+        <View style={styles.segment}>
+          {THEME_OPTIONS.map((opt) => {
+            const active = themePreference === opt.value;
+            return (
+              <Pressable
+                key={opt.value}
+                onPress={() => setThemePreference(opt.value)}
+                style={[styles.segmentItem, active && styles.segmentItemActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${opt.label} appearance`}
+              >
+                <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
+                  {opt.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Section>
 
       <Section label="PRACTICE LANGUAGES">
         {LANGUAGE_ORDER.map((lng) => {
@@ -157,6 +189,7 @@ export function SettingsScreen() {
 }
 
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.section}>
       <AppText variant="label" color={colors.textMuted} style={styles.sectionLabel}>
@@ -168,6 +201,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.row}>
       <AppText variant="body">{label}</AppText>
@@ -176,7 +210,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   section: {
     marginTop: spacing.xl,
   },

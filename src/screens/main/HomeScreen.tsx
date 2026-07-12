@@ -4,7 +4,7 @@ import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Card, Button, Tag } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { levelFromXp, xpIntoLevel, XP } from '../../lib/gamification';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
@@ -28,7 +28,10 @@ function flameForStreak(days: number): string {
   return '🔥';
 }
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function HomeScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const streak = useAppStore((s) => s.streak);
   const xp = useAppStore((s) => s.xp);
   const activeDaysCount = useAppStore((s) => s.activeDays.length);
@@ -197,7 +200,7 @@ export function HomeScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   langSwitch: {
     flexDirection: 'row',
     alignSelf: 'flex-start',

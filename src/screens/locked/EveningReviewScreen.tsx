@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { fetchCurveballs } from '../../services/dailyPrompts';
 import type { RootStackParamList } from '../../navigation/types';
 
@@ -10,7 +10,10 @@ type Props = NativeStackScreenProps<RootStackParamList, 'EveningReview'>;
 
 // Reactive "curveball" practice: Claude throws conversational challenges and you
 // respond fast out loud, then get naturalness feedback (reuses the drill loop).
+let styles: ReturnType<typeof makeStyles>;
+
 export function EveningReviewScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const [loading, setLoading] = useState(false);
 
   const start = async () => {
@@ -60,7 +63,7 @@ export function EveningReviewScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   body: {
     flex: 1,
     justifyContent: 'center',

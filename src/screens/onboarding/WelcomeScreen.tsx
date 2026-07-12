@@ -2,12 +2,15 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'Welcome'>;
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function WelcomeScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   return (
     <Screen>
       <View style={styles.body}>
@@ -40,7 +43,7 @@ export function WelcomeScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   body: {
     flex: 1,
     justifyContent: 'center',

@@ -1,6 +1,5 @@
-import React from 'react';
 import { Pressable, StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, radius, shadows, spacing } from '../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
 import { AppText } from './Text';
 import { Icon, type IconName } from './Icon';
 
@@ -16,6 +15,7 @@ interface ButtonProps {
 }
 
 export function Button({ label, onPress, variant = 'primary', disabled, icon, style }: ButtonProps) {
+  const styles = useThemedStyles(makeStyles);
   const fg = variant === 'primary' ? colors.onAccent : colors.text;
   return (
     <Pressable
@@ -44,7 +44,7 @@ export function Button({ label, onPress, variant = 'primary', disabled, icon, st
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   base: {
     minHeight: 54,
     borderRadius: radius.md,

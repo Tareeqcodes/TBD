@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   useFonts,
@@ -18,22 +18,38 @@ import { loadProgress, saveProgress, mergeProgress, startProgressSync, localSnap
 import { syncDailyReminder, configureNotifications } from './src/services/notifications';
 import { initPurchases } from './src/services/purchases';
 import { logEvent } from './src/services/analytics';
-import { colors } from './src/theme';
+import { ThemeProvider, useTheme } from './src/theme';
 
 // Show reminders even if the app is foregrounded (no-op under Expo Go).
 configureNotifications();
 
-const navTheme: Theme = {
-  ...DefaultTheme,
-  colors: {
-    ...DefaultTheme.colors,
-    background: colors.background,
-    card: colors.background,
-    text: colors.text,
-    border: colors.border,
-    primary: colors.accent,
-  },
-};
+// The navigation container's theme + status-bar style track the active scheme.
+function ThemedRoot({ ready }: { ready: boolean }) {
+  const { colors, scheme } = useTheme();
+  const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
+  const navTheme: Theme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      background: colors.background,
+      card: colors.background,
+      text: colors.text,
+      border: colors.border,
+      primary: colors.accent,
+    },
+  };
+
+  return (
+    <NavigationContainer theme={navTheme}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      {ready ? (
+        <RootNavigator />
+      ) : (
+        <View style={{ flex: 1, backgroundColor: colors.background }} />
+      )}
+    </NavigationContainer>
+  );
+}
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -94,14 +110,9 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <NavigationContainer theme={navTheme}>
-        <StatusBar style="dark" />
-        {hydrated && fontsLoaded ? (
-          <RootNavigator />
-        ) : (
-          <View style={{ flex: 1, backgroundColor: colors.background }} />
-        )}
-      </NavigationContainer>
+      <ThemeProvider>
+        <ThemedRoot ready={hydrated && fontsLoaded} />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

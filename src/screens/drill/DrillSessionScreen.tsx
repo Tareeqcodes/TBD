@@ -3,7 +3,7 @@ import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { SILENCE_DBFS } from '../../audio/config';
 import {
   getPrompt,
@@ -33,7 +33,10 @@ function meterLevel(metering: number | undefined): number {
   return Math.max(0, Math.min(1, (metering - floor) / -floor));
 }
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function DrillSessionScreen({ route, navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const { mode, sessionLength, promptIndex = 0, coachCategory, ritual, customPrompts } =
     route.params;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
@@ -240,7 +243,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   coachBanner: {
     backgroundColor: colors.accentSoft,
     borderRadius: radius.md,

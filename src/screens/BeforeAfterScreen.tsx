@@ -7,7 +7,7 @@ import {
   useAudioPlayerStatus,
 } from 'expo-audio';
 import { Screen, AppText, Button, Tag } from '../components';
-import { colors, radius, spacing } from '../theme';
+import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { CATEGORY_LABELS, type PromptCategory } from '../constants/prompts';
 import { useAppStore, type RepLogEntry } from '../store/useAppStore';
 import type { RootStackParamList } from '../navigation/types';
@@ -39,7 +39,10 @@ function findPair(repLog: RepLogEntry[]): { category: string; then: RepLogEntry;
   return { category: best.category, then: best.reps[0], now: best.reps[best.reps.length - 1] };
 }
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function BeforeAfterScreen(_props: Props) {
+  styles = useThemedStyles(makeStyles);
   const repLog = useAppStore((s) => s.byLang[s.activeLanguage].repLog);
   const pair = useMemo(() => findPair(repLog), [repLog]);
 
@@ -123,7 +126,7 @@ function ClipCard({ title, rep, accent }: { title: string; rep: RepLogEntry; acc
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   empty: {
     gap: spacing.md,
     paddingHorizontal: spacing.lg,

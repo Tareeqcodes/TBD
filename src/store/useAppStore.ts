@@ -21,6 +21,8 @@ export type Language = 'en' | 'es';
 export type Track = 'fluent' | 'anxiety';
 export type Focus = 'everyday' | 'work' | 'travel';
 export type SessionLength = 'quick' | 'standard';
+// UI appearance: follow the OS ('system') or force a scheme.
+export type ThemePreference = 'system' | 'light' | 'dark';
 
 export interface StreakState {
   current: number;
@@ -144,6 +146,7 @@ interface AppState {
   countdownSeconds: number;
   ttsEnabled: boolean;
   dailyReminderTime: string | null;
+  themePreference: ThemePreference;
 
   // Progress — SHARED across languages (one habit, persisted + cloud-synced)
   streak: StreakState;
@@ -191,6 +194,7 @@ interface AppState {
   setCountdownSeconds: (seconds: number) => void;
   toggleTts: () => void;
   setDailyReminderTime: (time: string | null) => void;
+  setThemePreference: (preference: ThemePreference) => void;
   setDailyPrompts: (date: string, prompts: string[]) => void;
   setDemoRep: (rep: Rep | null) => void;
 
@@ -235,6 +239,7 @@ export const useAppStore = create<AppState>()(
       countdownSeconds: 3,
       ttsEnabled: false,
       dailyReminderTime: null,
+      themePreference: 'system',
 
       streak: initialStreak,
       activeDays: [],
@@ -297,6 +302,7 @@ export const useAppStore = create<AppState>()(
         set({ countdownSeconds: Math.min(5, Math.max(2, seconds)) }),
       toggleTts: () => set((s) => ({ ttsEnabled: !s.ttsEnabled })),
       setDailyReminderTime: (time) => set({ dailyReminderTime: time }),
+      setThemePreference: (preference) => set({ themePreference: preference }),
       setDailyPrompts: (date, prompts) =>
         set((s) => ({
           byLang: {
@@ -521,6 +527,7 @@ export const useAppStore = create<AppState>()(
         countdownSeconds: s.countdownSeconds,
         ttsEnabled: s.ttsEnabled,
         dailyReminderTime: s.dailyReminderTime,
+        themePreference: s.themePreference,
         streak: s.streak,
         activeDays: s.activeDays,
         xp: s.xp,

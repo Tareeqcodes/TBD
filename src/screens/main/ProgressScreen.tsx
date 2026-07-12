@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { BADGES } from '../../lib/badges';
 import { detectPatterns } from '../../lib/coaching';
 import { entitled } from '../../config/features';
@@ -24,7 +24,11 @@ function lastNDays(n: number): string[] {
 }
 
 // Streak stats + a real practice heatmap built from the persisted activeDays.
+// Rebuilt per theme by the root screen; child components read the current value.
+let styles: ReturnType<typeof makeStyles>;
+
 export function ProgressScreen() {
+  styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const streak = useAppStore((s) => s.streak);
   const activeDays = useAppStore((s) => s.activeDays);
@@ -154,7 +158,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   statsRow: {
     flexDirection: 'row',
     gap: spacing.md,

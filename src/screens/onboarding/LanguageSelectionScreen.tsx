@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Icon } from '../../components';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
 import { useAppStore, type Language } from '../../store/useAppStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
@@ -11,7 +11,10 @@ type Props = NativeStackScreenProps<OnboardingStackParamList, 'LanguageSelection
 
 // Pick which language(s) to sound natural in. Multi-select; the first becomes
 // the active course. The app's chrome stays English regardless.
+let styles: ReturnType<typeof makeStyles>;
+
 export function LanguageSelectionScreen({ navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const setLanguages = useAppStore((s) => s.setLanguages);
   const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
   const [selected, setSelected] = useState<Language[]>(['en']);
@@ -89,7 +92,7 @@ export function LanguageSelectionScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   body: { flex: 1, justifyContent: 'center' },
   segments: {
     flexDirection: 'row',

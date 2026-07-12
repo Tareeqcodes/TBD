@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../components';
-import { colors, radius, spacing } from '../theme';
+import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { useAppStore } from '../store/useAppStore';
 import {
   getPlans,
@@ -27,7 +27,10 @@ const BENEFITS = [
 const FALLBACK_MONTHLY = '$4.99';
 const FALLBACK_ANNUAL = '$39.99';
 
+let styles: ReturnType<typeof makeStyles>;
+
 export function PaywallScreen({ route, navigation }: Props) {
+  styles = useThemedStyles(makeStyles);
   const required = route.params?.required === true;
   const setSubscribed = useAppStore((s) => s.setSubscribed);
 
@@ -56,15 +59,21 @@ export function PaywallScreen({ route, navigation }: Props) {
     }
   };
 
-  // Dev / Expo Go path: store IAP can't run, so let a developer continue.
+  // Dev bypass — ONLY in Expo Go (where store IAP can't run). Never in a real
+  // build, so a failed offering load can't be used to skip payment.
   const devContinue = () => {
     setSubscribed(true);
     if (!required) navigation.goBack();
   };
 
+  const onPlan = (plan?: PlanOption) => {
+    if (plan?.pkg) return onBuy(plan.pkg);
+    if (!purchasesSupported) return devContinue(); // Expo Go only
+    Alert.alert('Plans unavailable', 'Couldn’t load subscription options. Check your connection and try again.');
+  };
+
   const annual = plans?.find((p) => p.period === 'annual');
   const monthly = plans?.find((p) => p.period === 'monthly');
-  const canPurchase = purchasesSupported && plans !== null && plans.length > 0;
 
   return (
     <Screen>
@@ -98,14 +107,14 @@ export function PaywallScreen({ route, navigation }: Props) {
               note="7-day free trial · best value"
               highlighted
               disabled={busy}
-              onPress={() => (canPurchase && annual ? onBuy(annual.pkg) : devContinue())}
+              onPress={() => onPlan(annual)}
             />
             <PlanCard
               label="Monthly"
               price={monthly?.priceString ?? FALLBACK_MONTHLY}
               cadence="/month"
               disabled={busy}
-              onPress={() => (canPurchase && monthly ? onBuy(monthly.pkg) : devContinue())}
+              onPress={() => onPlan(monthly)}
             />
           </View>
         )}
@@ -172,7 +181,7 @@ function PlanCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   body: {
     flex: 1,
     justifyContent: 'center',

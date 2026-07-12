@@ -1,6 +1,6 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import {
   WelcomeScreen,
   LanguageSelectionScreen,
@@ -17,6 +17,7 @@ const Stack = createNativeStackNavigator<OnboardingStackParamList>();
 // Mockup flow: Welcome → Enable mic → First scenario → Result → Focus →
 // Track ("which sounds more like you") → main app.
 export function OnboardingNavigator() {
+  const colors = useColors();
   return (
     <Stack.Navigator
       screenOptions={{

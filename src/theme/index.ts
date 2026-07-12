@@ -1,35 +1,15 @@
-// Design tokens — light theme with an indigo/purple accent, matching the
-// onboarding mockup. Calm and clean: white surfaces, soft lavender cards,
-// thin light borders.
-
-export const colors = {
-  background: '#FFFFFF',
-  surface: '#F5F4FB', // soft lavender-gray card
-  surfaceAlt: '#ECEBF6', // slightly deeper
-  border: '#E7E5F1',
-  borderStrong: '#D9D6EA',
-
-  text: '#231F47', // deep indigo ink (primary)
-  textMuted: '#5C5878', // secondary
-  textFaint: '#9A97AD', // tertiary
-
-  // Primary accent — actions / "go" states.
-  accent: '#534AB7',
-  accentSoft: '#EEEDFE',
-  onAccent: '#FFFFFF', // text/icons on an accent fill
-
-  // Recording / live pressure + flagged fillers.
-  record: '#DB4F57',
-
-  success: '#0F6E56',
-  successSoft: '#E1F5EE',
-  warning: '#BA7517',
-  warningSoft: '#FAEEDA',
-
-  // Locked / "coming soon" surfaces.
-  locked: '#F1F0F7',
-  lockedText: '#9A97AD',
-} as const;
+// Design tokens. The color palettes + live `colors` proxy live in ./palettes
+// (standalone, to avoid a require cycle with ThemeContext); re-exported here so
+// existing `import { colors, ... } from '../theme'` call sites keep working.
+export {
+  lightColors,
+  darkColors,
+  colors,
+  setActiveColors,
+  getActiveColors,
+  type Colors,
+  type ColorScheme,
+} from './palettes';
 
 export const spacing = {
   xs: 4,
@@ -83,3 +63,13 @@ export const shadows = {
     elevation: 5,
   },
 } as const;
+
+// Theme provider + hooks (kept in a separate .tsx for JSX). Re-exported here so
+// screens can `import { colors, useThemedStyles } from '../theme'`.
+export {
+  ThemeProvider,
+  useTheme,
+  useColors,
+  useThemeScheme,
+  useThemedStyles,
+} from './ThemeContext';

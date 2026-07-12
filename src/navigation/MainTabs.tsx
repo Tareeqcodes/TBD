@@ -1,6 +1,6 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { colors, fonts } from '../theme';
+import { fonts, useColors } from '../theme';
 import { Icon, type IconName } from '../components';
 import { HomeScreen, ProgressScreen, SettingsScreen } from '../screens';
 import type { MainTabParamList } from './types';
@@ -14,6 +14,7 @@ const ICONS: Record<keyof MainTabParamList, IconName> = {
 };
 
 export function MainTabs() {
+  const colors = useColors();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({

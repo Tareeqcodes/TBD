@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, radius, shadows, spacing } from '../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
 import { AppText } from './Text';
 import { Icon, type IconName } from './Icon';
 
@@ -15,6 +15,7 @@ interface CardProps {
 
 /** Ritual/destination card used on the Home dashboard. */
 export function Card({ title, subtitle, icon, locked, onPress, style }: CardProps) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <Pressable
       onPress={onPress}
@@ -59,7 +60,7 @@ export function Card({ title, subtitle, icon, locked, onPress, style }: CardProp
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   card: {
     backgroundColor: colors.background,
     borderRadius: radius.lg,
