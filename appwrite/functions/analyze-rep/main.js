@@ -114,17 +114,19 @@ export default async ({ req, res, log, error }) => {
   const audioBuffer = Buffer.from(audioBase64, 'base64');
 
   // --- 1. Whisper transcription ---
-  let transcript;
+  let transcription;
   try {
-    transcript = await transcribe(audioBuffer, mimeType || 'audio/m4a', lang.whisper);
+    transcription = await transcribe(audioBuffer, mimeType || 'audio/m4a', lang.whisper);
   } catch (e) {
     error(`Whisper failed: ${e.message}`);
     return res.json({ status: 'error', message: 'Transcription failed.' });
   }
 
-  if (!transcript || transcript.trim().replace(/[.,!?]/g, '').length < 2) {
+  // Silence or a Whisper hallucination on empty audio — don't fake feedback.
+  if (transcription.noSpeech) {
     return res.json({ status: 'no_speech' });
   }
+  const transcript = transcription.text;
 
   // --- 2. Claude feedback (degrade gracefully — playback + transcript still useful) ---
   let feedback = null;
@@ -137,11 +139,67 @@ export default async ({ req, res, log, error }) => {
   return res.json({ status: 'ok', transcript, feedback });
 };
 
+// Phrases Whisper commonly HALLUCINATES on silence/noise (its training data is
+// full of YouTube outros). If the whole transcript is just one of these, it's
+// almost certainly not real speech. Normalized (lowercase, no punctuation).
+const HALLUCINATION_PHRASES = new Set([
+  'you', 'thank you', 'thanks', 'thanks for watching', 'thank you for watching',
+  'please subscribe', 'subscribe', 'bye', 'bye bye', 'okay', 'ok', 'so',
+  'gracias', 'gracias por ver', 'suscríbete', 'suscribete', 'hasta luego',
+  'adiós', 'adios',
+]);
+
+function normalizeTranscript(t) {
+  return (t || '')
+    .toLowerCase()
+    .replace(/[¡!¿?.,…]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Decide whether a Whisper result is really silence/noise rather than speech,
+// using verbose_json's per-segment confidence plus a hallucination-phrase check.
+function isNoSpeech(data, text) {
+  const norm = normalizeTranscript(text);
+  // Essentially empty (letters/digits only).
+  if (norm.replace(/[^\p{L}\p{N}]/gu, '').length < 2) return true;
+
+  const segs = Array.isArray(data.segments) ? data.segments : [];
+  if (segs.length === 0) {
+    // Text but no segments is itself odd — reject if it's a known hallucination.
+    return HALLUCINATION_PHRASES.has(norm);
+  }
+
+  // Duration-weighted mean of Whisper's own confidence signals.
+  let dur = 0, nspSum = 0, lpSum = 0;
+  for (const s of segs) {
+    const d = Math.max((s.end ?? 0) - (s.start ?? 0), 0.1);
+    dur += d;
+    nspSum += (s.no_speech_prob ?? 0) * d;
+    lpSum += (s.avg_logprob ?? 0) * d;
+  }
+  const meanNoSpeech = nspSum / dur; // 0..1, higher = more likely silence
+  const meanLogProb = lpSum / dur;   // <0, more negative = less confident
+
+  if (meanNoSpeech > 0.6) return true;        // Whisper itself thinks it's silence
+  if (meanLogProb < -1.0) return true;         // very low confidence => noise/gibberish
+
+  // A short, low-confidence utterance that exactly matches a stock hallucination.
+  const wordCount = norm.split(' ').filter(Boolean).length;
+  if (wordCount <= 3 && meanNoSpeech > 0.3 && HALLUCINATION_PHRASES.has(norm)) return true;
+
+  return false;
+}
+
 async function transcribe(audioBuffer, mimeType, langCode = 'en') {
   const form = new FormData();
   form.append('file', new Blob([audioBuffer], { type: mimeType }), 'rep.m4a');
   form.append('model', 'whisper-1');
-  form.append('response_format', 'json');
+  // verbose_json exposes per-segment no_speech_prob / avg_logprob so we can tell
+  // real speech from silence (Whisper hallucinates phrases on empty audio).
+  form.append('response_format', 'verbose_json');
+  // Deterministic decoding reduces hallucinated text on silence.
+  form.append('temperature', '0');
   // Hint Whisper at the target language — helps short-clip accuracy.
   form.append('language', langCode);
 
@@ -152,7 +210,8 @@ async function transcribe(audioBuffer, mimeType, langCode = 'en') {
   });
   if (!r.ok) throw new Error(`Whisper ${r.status}: ${await r.text()}`);
   const data = await r.json();
-  return data.text ?? '';
+  const text = data.text ?? '';
+  return { text, noSpeech: isNoSpeech(data, text) };
 }
 
 async function gradeRep({ transcript, mode, promptText, language }) {
@@ -296,7 +355,9 @@ async function converse(scenario, history, audioBase64, language) {
   let userTranscript = '';
   if (audioBase64) {
     const buf = Buffer.from(audioBase64, 'base64');
-    userTranscript = await transcribe(buf, 'audio/m4a', lang.whisper);
+    const t = await transcribe(buf, 'audio/m4a', lang.whisper);
+    // Treat silence/hallucination as no reply so the partner asks them to repeat.
+    userTranscript = t.noSpeech ? '' : t.text;
   }
 
   const messages = [];
