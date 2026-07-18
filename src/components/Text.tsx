@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text as RNText, StyleProp, TextStyle } from 'react-native';
-import { colors, typography } from '../theme';
+import { colors, fonts, typography } from '../theme';
 
 type Variant = keyof typeof typography;
 
@@ -9,6 +9,8 @@ interface AppTextProps {
   variant?: Variant;
   color?: string;
   center?: boolean;
+  /** Render in JetBrains Mono — for numbers/measurements (streak, XP, reflex…). */
+  mono?: boolean;
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
 }
@@ -19,6 +21,7 @@ export function AppText({
   variant = 'body',
   color = colors.text,
   center,
+  mono,
   style,
   numberOfLines,
 }: AppTextProps) {
@@ -29,6 +32,7 @@ export function AppText({
         typography[variant],
         { color },
         center && { textAlign: 'center' },
+        mono && { fontFamily: fonts.mono },
         style,
       ]}
     >

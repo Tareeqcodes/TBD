@@ -11,7 +11,10 @@ import {
   MONITOR_INTERVAL_MS,
   SILENCE_DBFS,
   SILENCE_HANG_MS,
+  STUCK_HINT_MS,
+  STUCK_GIVEUP_MS,
 } from '../audio/config';
+import { haptics } from '../lib/haptics';
 
 export type DrillPhase =
   | 'requesting' // asking for mic permission / preparing
@@ -32,6 +35,8 @@ export interface RepMeta {
   reflexMs: number | null;
   /** Total recorded length, ms. */
   durationMs: number;
+  /** True if the Stuck Helper hint was surfaced during this rep (Feature 1). */
+  usedHint: boolean;
 }
 
 interface Options {
@@ -39,6 +44,12 @@ interface Options {
   maxRecordingSeconds: number;
   /** Called once when the rep stops, with the local file URI (or null) + timing. */
   onComplete: (uri: string | null, meta: RepMeta) => void;
+  /**
+   * Optional async step run AFTER the mic is prepared but BEFORE the countdown
+   * starts (Feature 2 — hands-free reads the prompt aloud here). Resolve it to
+   * continue; rejections are swallowed so a failed prelude never blocks the rep.
+   */
+  prelude?: () => Promise<void>;
 }
 
 /**
@@ -50,12 +61,16 @@ export function useDrillSession({
   countdownSeconds,
   maxRecordingSeconds,
   onComplete,
+  prelude,
 }: Options) {
   const recorder = useAudioRecorder(RECORD_OPTIONS);
   const recorderState = useAudioRecorderState(recorder);
 
   const [phase, setPhase] = useState<DrillPhase>('requesting');
   const [countdownValue, setCountdownValue] = useState(countdownSeconds);
+  // Feature 1 — Stuck Helper: true while the user is frozen in silence and the
+  // recovery-phrase hint should be visible. Purely a UI signal.
+  const [stuck, setStuck] = useState(false);
 
   // Refs mirror live state so the monitor interval never reads stale closures.
   const durationRef = useRef(0);
@@ -65,8 +80,14 @@ export function useDrillSession({
   // Reflex timing: when the mic went live, and when speech was first detected.
   const recordStartAtRef = useRef(0);
   const firstSpeechAtRef = useRef<number | null>(null);
+  // Stuck Helper: mirrors `stuck` for the interval, and remembers whether the
+  // hint ever showed so it can be logged on the finished rep.
+  const stuckRef = useRef(false);
+  const usedHintRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const preludeRef = useRef(prelude);
+  preludeRef.current = prelude;
 
   useEffect(() => {
     durationRef.current = recorderState.durationMillis ?? 0;
@@ -78,6 +99,8 @@ export function useDrillSession({
   const stop = useCallback(async () => {
     if (stoppingRef.current) return;
     stoppingRef.current = true;
+    haptics.light(); // recording stopped
+
     let uri: string | null = null;
     try {
       await recorder.stop();
@@ -90,7 +113,11 @@ export function useDrillSession({
         ? firstSpeechAtRef.current - recordStartAtRef.current
         : null;
     setPhase('done');
-    onCompleteRef.current(uri, { reflexMs, durationMs: durationRef.current });
+    onCompleteRef.current(uri, {
+      reflexMs,
+      durationMs: durationRef.current,
+      usedHint: usedHintRef.current,
+    });
   }, [recorder]);
 
   const startRecording = useCallback(() => {
@@ -98,13 +125,17 @@ export function useDrillSession({
     lastLoudRef.current = now;
     recordStartAtRef.current = now;
     firstSpeechAtRef.current = null;
+    stuckRef.current = false;
+    usedHintRef.current = false;
+    setStuck(false);
     try {
       recorder.record();
       setPhase('recording');
+      haptics.medium(); // the mic is live — a felt "go"
     } catch {
       // If the mic fails to start, end the rep gracefully with no audio.
       setPhase('done');
-      onCompleteRef.current(null, { reflexMs: null, durationMs: 0 });
+      onCompleteRef.current(null, { reflexMs: null, durationMs: 0, usedHint: false });
     }
   }, [recorder]);
 
@@ -124,7 +155,18 @@ export function useDrillSession({
       } catch {
         // proceed anyway; record() will surface failure
       }
-      if (!cancelled) setPhase('countdown');
+      if (cancelled) return;
+      // Hands-free: read the prompt aloud before the countdown. Best-effort —
+      // a TTS failure must never strand the rep.
+      if (preludeRef.current) {
+        try {
+          await preludeRef.current();
+        } catch {
+          // ignore — fall through to the countdown
+        }
+        if (cancelled) return;
+      }
+      setPhase('countdown');
     })();
     return () => {
       cancelled = true;
@@ -149,25 +191,48 @@ export function useDrillSession({
     return () => clearInterval(id);
   }, [phase, countdownSeconds, startRecording]);
 
-  // 3. While recording: enforce the hard cap and the silence auto-stop.
+  // 3. While recording: enforce the hard cap, the silence auto-stop, and the
+  //    Stuck Helper hint/grace for a user who freezes before saying anything.
   useEffect(() => {
     if (phase !== 'recording') return;
     const id = setInterval(() => {
+      const now = Date.now();
       const elapsed = durationRef.current;
       if (elapsed >= maxRecordingSeconds * 1000) {
         stop();
         return;
       }
+
       if (meteringRef.current > SILENCE_DBFS) {
-        lastLoudRef.current = Date.now();
-        // First time speech crosses the threshold = their reflex moment.
+        // Speech detected — reset silence, capture reflex, hide any hint.
+        lastLoudRef.current = now;
         if (firstSpeechAtRef.current == null) {
-          firstSpeechAtRef.current = Date.now();
+          firstSpeechAtRef.current = now;
         }
-      } else if (
-        elapsed > MIN_SPEAK_MS &&
-        Date.now() - lastLoudRef.current > SILENCE_HANG_MS
-      ) {
+        if (stuckRef.current) {
+          stuckRef.current = false;
+          setStuck(false);
+        }
+        return;
+      }
+
+      // Silent tick.
+      const silentFor = now - lastLoudRef.current;
+      const neverSpoke = firstSpeechAtRef.current == null;
+
+      if (neverSpoke) {
+        // Frozen from the start: surface the recovery hint, then wait out a
+        // longer grace so it can actually help — rather than failing silently.
+        if (silentFor > STUCK_HINT_MS && !stuckRef.current) {
+          stuckRef.current = true;
+          usedHintRef.current = true;
+          setStuck(true);
+        }
+        if (elapsed > MIN_SPEAK_MS && silentFor > STUCK_GIVEUP_MS) {
+          stop();
+        }
+      } else if (elapsed > MIN_SPEAK_MS && silentFor > SILENCE_HANG_MS) {
+        // Normal end-of-answer trailing silence — unchanged core-loop timing.
         stop();
       }
     }, MONITOR_INTERVAL_MS);
@@ -189,6 +254,7 @@ export function useDrillSession({
     elapsedMs: recorderState.durationMillis ?? 0,
     metering: recorderState.metering,
     maxRecordingSeconds,
+    stuck,
     stop,
   };
 }

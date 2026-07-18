@@ -18,6 +18,7 @@ export type AnalyticsEvent =
   | 'rep_completed'
   | 'session_completed'
   | 'home_card_tapped'
+  | 'practice_library_tapped'
   | 'paywall_hit'
   | 'rehearsal_started';
 

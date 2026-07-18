@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../../components';
 import { colors, radius, spacing, useThemedStyles } from '../../theme';
@@ -53,11 +53,11 @@ export function EveningReviewScreen({ navigation }: Props) {
 
       <View style={styles.footer}>
         <Button
-          label={loading ? 'Lining them up…' : '▶  Start practice'}
+          label={loading ? 'Lining them up…' : 'Start practice'}
+          icon={loading ? undefined : 'play'}
+          loading={loading}
           onPress={start}
-          disabled={loading}
         />
-        {loading ? <ActivityIndicator color={colors.accent} style={styles.spinner} /> : null}
       </View>
     </Screen>
   );
@@ -89,8 +89,5 @@ const makeStyles = () => StyleSheet.create({
   footer: {
     alignSelf: 'stretch',
     gap: spacing.sm,
-  },
-  spinner: {
-    marginTop: spacing.sm,
   },
 });

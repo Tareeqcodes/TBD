@@ -6,11 +6,13 @@ import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { formatReflex, naturalnessLabel, worstNaturalness } from '../../lib/metrics';
 import { levelFromXp } from '../../lib/gamification';
 import { badgeById } from '../../lib/badges';
+import { sessionPhrasingMessage } from '../../lib/phrasingMemory';
 import { ShareCard } from '../../components/ShareCard';
 import { shareCard } from '../../lib/share';
 import { APP_NAME } from '../../constants/brand';
 import { useAppStore, type SessionOutcome } from '../../store/useAppStore';
 import { logEvent } from '../../services/analytics';
+import { haptics } from '../../lib/haptics';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SessionSummary'>;
@@ -37,12 +39,18 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
   }, []);
 
   const nat = stats.natRating ? naturalnessLabel(stats.natRating) : null;
+  // One phrasing line for the session (most impactful; prefer the positive).
+  const phrasingSummary = useMemo(
+    () => sessionPhrasingMessage(useAppStore.getState().sessionPhrasingChanges),
+    []
+  );
 
   // Apply the daily streak + session badges exactly once.
   const [outcome, setOutcome] = useState<SessionOutcome | null>(null);
   useEffect(() => {
     const o = useAppStore.getState().registerSessionCompleted();
     setOutcome(o);
+    if (o.isStreakBest || o.newBadges.length > 0) haptics.success();
     logEvent('session_completed', {
       reps: repsCompleted,
       avgScore: stats.avgScore,
@@ -97,6 +105,11 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
         <AppText variant="body" color={colors.textMuted} center>
           {`${repsCompleted} ${repsCompleted === 1 ? 'rep' : 'reps'} · +${outcome?.sessionXp ?? 0} XP`}
         </AppText>
+        {phrasingSummary ? (
+          <AppText variant="caption" color={colors.textMuted} center style={styles.phrasingSummary}>
+            {phrasingSummary}
+          </AppText>
+        ) : null}
       </View>
 
       {/* HERO cards — naturalness-led */}
@@ -166,7 +179,7 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
       ) : null}
 
       <View style={styles.footer}>
-        <Button label="📤  Share" variant="secondary" onPress={() => shareCard(cardRef, share.message)} />
+        <Button label="Share" icon="share-2" variant="secondary" onPress={() => shareCard(cardRef, share.message)} />
         <Button label="Back to dashboard" onPress={() => navigation.popToTop()} />
       </View>
 
@@ -188,6 +201,9 @@ const makeStyles = () => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     marginTop: spacing.xl,
+  },
+  phrasingSummary: {
+    maxWidth: 300,
   },
   tiles: {
     flexDirection: 'row',

@@ -3,15 +3,15 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Card, Button, Tag } from '../../components';
+import { Screen, AppText, Card, Button, Tag, ProgressBar } from '../../components';
 import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { levelFromXp, xpIntoLevel, XP } from '../../lib/gamification';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
+import { homePhrasingMessage } from '../../lib/phrasingMemory';
 import { ensureDailyPrompts } from '../../services/dailyPrompts';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
-import { entitled } from '../../config/features';
 import type { PromptCategory } from '../../constants/prompts';
 import { LANGUAGE_META } from '../../constants/languages';
 import { useAppStore } from '../../store/useAppStore';
@@ -40,12 +40,13 @@ export function HomeScreen({ navigation }: Props) {
 
   const repLog = useAppStore((s) => s.byLang[s.activeLanguage].repLog);
   const weak = useMemo(() => weakCategory(repLog), [repLog]);
+  const phrasings = useAppStore((s) => s.phrasings);
+  const phrasingLine = useMemo(() => homePhrasingMessage(phrasings), [phrasings]);
 
   const activeLanguage = useAppStore((s) => s.activeLanguage);
   const languages = useAppStore((s) => s.languages);
   const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
-  const isSubscribed = useAppStore((s) => s.isSubscribed);
-  const locked = !entitled(isSubscribed);
+  const handsFree = useAppStore((s) => s.handsFreeModeEnabled);
 
   // Refetch the morning prompts for whichever language is active.
   useEffect(() => {
@@ -125,12 +126,12 @@ export function HomeScreen({ navigation }: Props) {
       <View style={styles.header}>
         <View>
           <Tag label="TODAY" />
-          <AppText variant="title" style={styles.headerTitle}>
+          <AppText variant="largeTitle" style={styles.headerTitle}>
             Your daily ritual
           </AppText>
         </View>
         <View style={styles.streakChip}>
-          <AppText variant="heading" color={colors.warning}>
+          <AppText variant="heading" color={colors.amber} mono>
             {flameForStreak(streak.current)} {streak.current}
           </AppText>
         </View>
@@ -139,11 +140,9 @@ export function HomeScreen({ navigation }: Props) {
       {/* Slim level / XP strip */}
       <View style={styles.xpStrip}>
         <AppText variant="caption" color={colors.textMuted}>
-          Level {level}
+          Level <AppText variant="caption" color={colors.textMuted} mono>{level}</AppText>
         </AppText>
-        <View style={styles.xpTrack}>
-          <View style={[styles.xpFill, { width: `${Math.round(progress * 100)}%` }]} />
-        </View>
+        <ProgressBar progress={progress} />
       </View>
 
       {nudge}
@@ -152,7 +151,9 @@ export function HomeScreen({ navigation }: Props) {
         <Card
           icon="sunrise"
           title="Morning Warm-up"
-          subtitle="3 Speed Rounds, back to back."
+          subtitle={
+            handsFree ? '3 Speed Rounds · 🎧 hands-free' : '3 Speed Rounds, back to back.'
+          }
           onPress={() => {
             logEvent('home_card_tapped', { card: 'morning_warmup' });
             navigation.navigate('DrillSession', {
@@ -164,24 +165,18 @@ export function HomeScreen({ navigation }: Props) {
             });
           }}
         />
+        {phrasingLine ? (
+          <AppText variant="caption" color={colors.textMuted} style={styles.phrasingLine}>
+            {phrasingLine}
+          </AppText>
+        ) : null}
         <Card
-          icon="message-circle"
-          title="Live Conversation Prep"
-          subtitle="Cheat sheet + a live rehearsal coach."
-          locked={locked}
+          icon="layers"
+          title="Explore practice"
+          subtitle="Conversation prep, curveballs & more."
           onPress={() => {
-            logEvent('home_card_tapped', { card: 'live_prep' });
-            navigation.navigate('LiveConversationPrep');
-          }}
-        />
-        <Card
-          icon="moon"
-          title="Evening Review"
-          subtitle="React to conversational curveballs."
-          locked={locked}
-          onPress={() => {
-            logEvent('home_card_tapped', { card: 'evening_review' });
-            navigation.navigate('EveningReview');
+            logEvent('home_card_tapped', { card: 'practice_library' });
+            navigation.navigate('Practice');
           }}
         />
       </View>
@@ -239,17 +234,6 @@ const makeStyles = () => StyleSheet.create({
     gap: spacing.xs,
     marginBottom: spacing.lg,
   },
-  xpTrack: {
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceAlt,
-    overflow: 'hidden',
-  },
-  xpFill: {
-    height: '100%',
-    borderRadius: radius.pill,
-    backgroundColor: colors.accent,
-  },
   nudge: {
     marginBottom: spacing.lg,
   },
@@ -265,6 +249,10 @@ const makeStyles = () => StyleSheet.create({
   },
   cards: {
     gap: spacing.md,
+  },
+  phrasingLine: {
+    marginTop: -spacing.xs,
+    paddingHorizontal: spacing.xs,
   },
   adhoc: {
     marginTop: spacing.xl,

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Icon } from '../../components';
+import { Screen, AppText, Button, Icon, Stepper } from '../../components';
 import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
 import { useAppStore, type Language } from '../../store/useAppStore';
@@ -35,13 +35,8 @@ export function LanguageSelectionScreen({ navigation }: Props) {
 
   return (
     <Screen>
+      <Stepper step={2} total={7} />
       <View style={styles.body}>
-        <View style={styles.segments}>
-          <View style={[styles.seg, styles.segActive]} />
-          <View style={[styles.seg, styles.segActive]} />
-          <View style={styles.seg} />
-        </View>
-
         <AppText variant="title" style={styles.headline}>
           Which language do you want to sound natural in?
         </AppText>
@@ -94,18 +89,6 @@ export function LanguageSelectionScreen({ navigation }: Props) {
 
 const makeStyles = () => StyleSheet.create({
   body: { flex: 1, justifyContent: 'center' },
-  segments: {
-    flexDirection: 'row',
-    gap: spacing.xs + 1,
-    marginBottom: spacing.lg,
-  },
-  seg: {
-    width: 14,
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft,
-  },
-  segActive: { width: 34, backgroundColor: colors.accent },
   headline: { marginBottom: spacing.sm },
   sub: { lineHeight: 24, marginBottom: spacing.xl },
   options: { gap: spacing.md },
@@ -117,11 +100,11 @@ const makeStyles = () => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1.5,
     borderColor: colors.border,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
   },
   optionOn: {
     borderColor: colors.accent,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.surfaceAlt,
   },
   flag: { fontSize: 34 },
   optionText: { flex: 1 },

@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Card } from '../../components';
+import { Screen, AppText, Card, Stepper } from '../../components';
 import { colors, spacing, useThemedStyles } from '../../theme';
 import { useAppStore, type Track } from '../../store/useAppStore';
 import { logEvent } from '../../services/analytics';
@@ -25,6 +25,7 @@ export function TrackSelectionScreen({ navigation }: Props) {
 
   return (
     <Screen>
+      <Stepper step={7} total={7} style={styles.stepper} />
       <View style={styles.header}>
         <AppText variant="title">Which sounds more like you?</AppText>
         <AppText variant="body" color={colors.textMuted}>
@@ -51,6 +52,7 @@ export function TrackSelectionScreen({ navigation }: Props) {
 }
 
 const makeStyles = () => StyleSheet.create({
+  stepper: { marginBottom: spacing.md },
   header: {
     gap: spacing.sm,
     marginBottom: spacing.xl,

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { ActivityIndicator, Animated, Linking, StyleSheet, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { Screen, AppText, Button, Tag, ProgressBar } from '../../components';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { SILENCE_DBFS } from '../../audio/config';
 import {
   getPrompt,
@@ -33,6 +33,15 @@ function meterLevel(metering: number | undefined): number {
   return Math.max(0, Math.min(1, (metering - floor) / -floor));
 }
 
+// Feature 1 — recovery phrases the Stuck Helper offers when a user freezes.
+// One is picked at random per rep so it varies over time.
+const STUCK_PHRASES = [
+  "Try starting with: 'What I mean is…'",
+  "Try: 'The thing is…'",
+  "Try: 'To be honest…'",
+  "Try: 'What I'm trying to say is…'",
+];
+
 let styles: ReturnType<typeof makeStyles>;
 
 export function DrillSessionScreen({ route, navigation }: Props) {
@@ -42,7 +51,16 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const dailyPrompts = useAppStore((s) => s.byLang[s.activeLanguage].dailyPrompts);
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
+  const handsFreeModeEnabled = useAppStore((s) => s.handsFreeModeEnabled);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
+
+  // --- EXPERIMENTAL (Phase 2b): pre-speech word-pairing hint. Deliberately
+  // isolated — remove this selector + the <hint> block below to revert, nothing
+  // else depends on it. A pre-speech hint may itself trigger the freeze it aims
+  // to prevent, so it's kept trivially removable. ---
+  const showPairingHint = useAppStore((s) =>
+    s.phrasings.some((p) => p.issueType === 'wrong_collocation')
+  );
 
   // Prompt source priority: explicit custom list (rehearse / evening review) >
   // coaching category > today's generated morning prompts (ritual) > seed pool.
@@ -89,6 +107,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         audioUri: uri,
         reflexMs: meta.reflexMs,
         durationMs: meta.durationMs,
+        usedHint: meta.usedHint,
         coachCategory,
         ritual,
         customPrompts,
@@ -97,23 +116,61 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     [navigation, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, ritual, customPrompts]
   );
 
-  const { phase, countdownValue, elapsedMs, metering, stop } = useDrillSession({
+  // Feature 2 — hands-free: read the prompt aloud, then start the countdown.
+  // Resolves on TTS done (with a safety timeout) so the rep never hangs.
+  const prelude = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        try {
+          Speech.stop();
+          Speech.speak(promptText, {
+            rate: 0.98,
+            language: speechTag(activeLanguage),
+            onDone: finish,
+            onStopped: finish,
+            onError: finish,
+          });
+        } catch {
+          finish();
+        }
+        // Safety net: continue even if no TTS callback fires (or TTS is absent).
+        setTimeout(finish, 9000);
+      }),
+    [promptText, activeLanguage]
+  );
+
+  const { phase, countdownValue, elapsedMs, metering, stuck, stop } = useDrillSession({
     countdownSeconds,
     maxRecordingSeconds,
     onComplete,
+    prelude: handsFreeModeEnabled ? prelude : undefined,
   });
 
+  // Feature 1 — pick one recovery phrase per rep (varies across reps).
+  const stuckPhrase = useMemo(
+    () => STUCK_PHRASES[Math.floor(Math.random() * STUCK_PHRASES.length)],
+    [promptIndex]
+  );
+
   // Read the prompt aloud during the countdown (if enabled). Stop the moment
-  // recording starts so it never talks over the user, and on unmount.
+  // recording starts so it never talks over the user, and on unmount. In
+  // hands-free mode the prelude already read it, so we skip the countdown read.
   useEffect(() => {
-    if (!ttsEnabled) return;
-    if (phase === 'countdown') {
+    if (phase === 'recording') {
+      Speech.stop();
+      return;
+    }
+    if (phase === 'countdown' && ttsEnabled && !handsFreeModeEnabled) {
       Speech.stop();
       Speech.speak(promptText, { rate: 0.98, language: speechTag(activeLanguage) });
-    } else if (phase === 'recording') {
-      Speech.stop();
     }
-  }, [phase, ttsEnabled, promptText, activeLanguage]);
+  }, [phase, ttsEnabled, handsFreeModeEnabled, promptText, activeLanguage]);
 
   useEffect(() => () => {
     Speech.stop();
@@ -180,12 +237,18 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         <AppText variant="title" center>
           {promptText}
         </AppText>
+        {/* EXPERIMENTAL (Phase 2b) — word-pairing hint; remove to revert. */}
+        {showPairingHint ? (
+          <AppText variant="caption" color={colors.textFaint} center style={styles.pairingHint}>
+            Watch your word pairings on this one.
+          </AppText>
+        ) : null}
       </View>
 
       {phase === 'countdown' ? (
         <View style={styles.stage}>
           <View style={styles.ring}>
-            <AppText variant="display" color={colors.accent}>
+            <AppText variant="display" color={colors.text} mono>
               {countdownValue}
             </AppText>
           </View>
@@ -200,7 +263,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
             <AppText variant="heading" color={colors.record}>
               Recording
             </AppText>
-            <AppText variant="heading" color={colors.textMuted}>
+            <AppText variant="heading" color={colors.textMuted} mono>
               {formatTime(elapsedMs)}
             </AppText>
           </View>
@@ -222,14 +285,16 @@ export function DrillSessionScreen({ route, navigation }: Props) {
           </View>
 
           {/* Progress toward the hard cap */}
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-          </View>
+          <ProgressBar progress={progress} height={4} style={styles.progressBar} />
           <AppText variant="caption" color={colors.textFaint} center>
             {`Auto-stops on silence · max ${maxRecordingSeconds}s`}
           </AppText>
         </View>
       )}
+
+      {/* Feature 1 — Stuck Helper: a gentle whisper, never a modal. It overlays
+          without blocking the mic or the Done button (pointerEvents none). */}
+      <StuckHint visible={stuck} phrase={stuckPhrase} />
 
       <View style={styles.footer}>
         <Button
@@ -243,6 +308,41 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   );
 }
 
+// A subtle recovery-phrase card that slides up from the bottom while the user
+// is frozen, and fades away the instant speech resumes. Purely visual.
+function StuckHint({ visible, phrase }: { visible: boolean; phrase: string }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: visible ? 1 : 0,
+      duration: visible ? 260 : 140,
+      useNativeDriver: true,
+    }).start();
+  }, [visible, anim]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.hintCard,
+        {
+          opacity: anim,
+          transform: [
+            { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) },
+          ],
+        },
+      ]}
+    >
+      <AppText variant="caption" color={colors.textFaint} style={styles.hintLabel}>
+        FEELING STUCK? JUST START TALKING
+      </AppText>
+      <AppText variant="label" color={colors.text}>
+        {phrase}
+      </AppText>
+    </Animated.View>
+  );
+}
+
 const makeStyles = () => StyleSheet.create({
   coachBanner: {
     backgroundColor: colors.accentSoft,
@@ -253,6 +353,9 @@ const makeStyles = () => StyleSheet.create({
   promptArea: {
     flex: 1,
     justifyContent: 'center',
+  },
+  pairingHint: {
+    marginTop: spacing.sm,
   },
   stage: {
     gap: spacing.md,
@@ -289,20 +392,29 @@ const makeStyles = () => StyleSheet.create({
     height: '100%',
     borderRadius: radius.pill,
   },
-  progressTrack: {
+  progressBar: {
     alignSelf: 'stretch',
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceAlt,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: colors.accent,
   },
   footer: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  hintCard: {
+    position: 'absolute',
+    left: spacing.sm,
+    right: spacing.sm,
+    bottom: 96,
+    backgroundColor: colors.accentSoft,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    gap: 2,
+    ...shadows.md,
+  },
+  hintLabel: {
+    letterSpacing: 0.5,
   },
   preparing: {
     marginTop: spacing.md,

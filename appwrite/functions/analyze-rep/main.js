@@ -26,6 +26,14 @@ const langOf = (code) => LANGS[code] || LANGS.en;
 //                              users and actions (default 25). The real backstop
 //                              is still a hard monthly cap in the OpenAI/Anthropic
 //                              consoles — this just bounds normal/abusive usage.
+//   PHRASING_CAPTURE_ENABLED — set to "true" to turn ON the server-side phrasing
+//                              capture. OFF by default: nothing reads that
+//                              collection today (client uses a local memory), so
+//                              leaving it unset avoids dead writes. Pre-work for
+//                              a future cloud store.
+//   PHRASING_DATABASE_ID, PHRASING_COLLECTION_ID — target collection for capture
+//                              (only used when PHRASING_CAPTURE_ENABLED=true).
+//                              See docs/PHRASING_COLLECTION_SETUP.md.
 //   The dynamic API key (x-appwrite-key) needs databases.read + databases.write.
 //
 // (Audio arrives inline as base64 — no Storage bucket needed. Expo SDK 54+'s
@@ -101,7 +109,7 @@ export default async ({ req, res, log, error }) => {
     }
   }
 
-  const { audioBase64, mimeType, mode, promptText, userId, subscribed, language } = body;
+  const { audioBase64, mimeType, mode, promptText, category, userId, subscribed, language } = body;
   if (!audioBase64) {
     return res.json({ status: 'error', message: 'Missing audio.' });
   }
@@ -136,8 +144,137 @@ export default async ({ req, res, log, error }) => {
     error(`Claude failed: ${e.message}`);
   }
 
+  // --- 3. Capture each naturalness issue as a spaced-repetition phrasing item.
+  // Part of THIS execution — no extra client round-trip. Best-effort. ---
+  if (feedback?.naturalness_issues?.length) {
+    await recordPhrasingItems({
+      req,
+      userId,
+      language: langCode(language),
+      promptText,
+      category,
+      issues: feedback.naturalness_issues,
+      log,
+    });
+  }
+
   return res.json({ status: 'ok', transcript, feedback });
 };
+
+// Normalize a language code to one we store ('en' default).
+const langCode = (code) => (LANGS[code] ? code : 'en');
+
+// Persist each naturalness issue as a "phrasing to fix" item for spaced review.
+// Deduplicates on a normalized `said` per (user, language): a re-encountered
+// phrase bumps timesSeen + lastSeenAt instead of creating a duplicate. Runs
+// inside the grade_rep execution; never throws (a DB hiccup can't break
+// feedback).
+//
+// STATUS: kept as pre-work for a future cloud phrasing store, but nothing reads
+// this collection today (the client uses a local phrasing memory instead). So
+// it is OFF by default — it only runs when PHRASING_CAPTURE_ENABLED === 'true'
+// AND the DB/collection envs are set. Leave the flag unset to avoid dead writes
+// (extra latency + storage with no consumer).
+//
+// The dynamic API key (x-appwrite-key) needs databases.read + databases.write.
+async function recordPhrasingItems({ req, userId, language, promptText, category, issues, log }) {
+  if (process.env.PHRASING_CAPTURE_ENABLED !== 'true') return; // disabled: no consumer yet
+  const dbId = process.env.PHRASING_DATABASE_ID;
+  const colId = process.env.PHRASING_COLLECTION_ID;
+  if (!dbId || !colId) return; // not configured yet
+  if (!userId) return; // nothing to key the item on
+
+  try {
+    const { Client, Databases, ID, Query, Permission, Role } = await import('node-appwrite');
+    const apiKey = req.headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY;
+    const client = new Client()
+      .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
+      .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
+      .setKey(apiKey);
+    const db = new Databases(client);
+    const now = new Date().toISOString();
+    const sourcePromptId = promptSlug(promptText);
+
+    // Sequential (not parallel) so two identical issues in one rep dedup against
+    // each other rather than racing into two rows.
+    for (const iss of issues) {
+      const said = (iss.said || '').trim();
+      const natural = (iss.better || '').trim();
+      if (!said || !natural) continue;
+      const normalizedSaid = normalizePhrase(said);
+      if (!normalizedSaid) continue;
+
+      const existing = await db.listDocuments(dbId, colId, [
+        Query.equal('userId', userId),
+        Query.equal('language', language),
+        Query.equal('normalizedSaid', normalizedSaid),
+        Query.limit(1),
+      ]);
+
+      if (existing.total > 0) {
+        const doc = existing.documents[0];
+        await db.updateDocument(dbId, colId, doc.$id, {
+          timesSeen: (doc.timesSeen ?? 1) + 1,
+          lastSeenAt: now,
+        });
+      } else {
+        await db.createDocument(
+          dbId,
+          colId,
+          ID.unique(),
+          {
+            userId,
+            said,
+            natural,
+            normalizedSaid,
+            issueType: iss.issue || 'other',
+            sourcePromptId,
+            sourcePromptText: (promptText || '').slice(0, 512),
+            sourceCategory: category || 'unknown',
+            language,
+            timesSeen: 1,
+            timesCorrect: 0,
+            lastSeenAt: now,
+            nextDueAt: now, // due immediately; Phase 2c schedules real spacing
+            status: 'learning',
+          },
+          // Document-level permissions so the owning user can read the item in
+          // the Phrasings tab and update it during review (Phase 2b/2c).
+          [
+            Permission.read(Role.user(userId)),
+            Permission.update(Role.user(userId)),
+            Permission.delete(Role.user(userId)),
+          ]
+        );
+      }
+    }
+  } catch (e) {
+    log(`Phrasing capture skipped: ${e.message}`);
+  }
+}
+
+// Dedup key: lowercase, strip punctuation, collapse whitespace. Unicode-aware
+// so Spanish letters/accents survive (they carry meaning). NOT an LLM call —
+// a plain normalized-string comparison, per the spec.
+function normalizePhrase(s) {
+  return (s || '')
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Deterministic short id for the prompt a phrasing came from. The client sends
+// promptText (there's no stable prompt id in the payload), so we hash the
+// normalized text — the same prompt always yields the same slug.
+function promptSlug(promptText) {
+  const norm = normalizePhrase(promptText || '');
+  if (!norm) return '';
+  let h = 5381;
+  for (let i = 0; i < norm.length; i++) h = ((h << 5) + h + norm.charCodeAt(i)) | 0;
+  return `p_${(h >>> 0).toString(36)}`;
+}
 
 // Phrases Whisper commonly HALLUCINATES on silence/noise (its training data is
 // full of YouTube outros). If the whole transcript is just one of these, it's

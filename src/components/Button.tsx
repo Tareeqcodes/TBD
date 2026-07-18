@@ -1,7 +1,10 @@
-import { Pressable, StyleSheet, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { usePressScale } from '../hooks/usePressScale';
 import { AppText } from './Text';
 import { Icon, type IconName } from './Icon';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 type Variant = 'primary' | 'secondary' | 'ghost';
 
@@ -10,37 +13,55 @@ interface ButtonProps {
   onPress?: () => void;
   variant?: Variant;
   disabled?: boolean;
+  /** Shows a spinner in place of the icon and blocks presses. */
+  loading?: boolean;
   icon?: IconName;
   style?: ViewStyle;
 }
 
-export function Button({ label, onPress, variant = 'primary', disabled, icon, style }: ButtonProps) {
+export function Button({
+  label,
+  onPress,
+  variant = 'primary',
+  disabled,
+  loading,
+  icon,
+  style,
+}: ButtonProps) {
   const styles = useThemedStyles(makeStyles);
+  const { scale, onPressIn, onPressOut } = usePressScale();
   const fg = variant === 'primary' ? colors.onAccent : colors.text;
+  const blocked = disabled || loading;
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress}
-      disabled={disabled}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      disabled={blocked}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [
+      accessibilityState={{ disabled: !!blocked, busy: !!loading }}
+      style={[
         styles.base,
         variant === 'primary' && styles.primary,
         variant === 'secondary' && styles.secondary,
         variant === 'ghost' && styles.ghost,
-        pressed && !disabled && styles.pressed,
-        disabled && styles.disabled,
+        blocked && styles.disabled,
+        { transform: [{ scale }] },
         style,
       ]}
     >
       <View style={styles.row}>
-        {icon ? <Icon name={icon} size={18} color={fg} /> : null}
+        {loading ? (
+          <ActivityIndicator size="small" color={fg} />
+        ) : icon ? (
+          <Icon name={icon} size={18} color={fg} />
+        ) : null}
         <AppText variant="label" color={fg}>
           {label}
         </AppText>
       </View>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -63,9 +84,10 @@ const makeStyles = () => StyleSheet.create({
     ...shadows.sm,
   },
   secondary: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
+    ...shadows.card,
   },
   ghost: {
     backgroundColor: 'transparent',

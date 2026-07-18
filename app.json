@@ -49,6 +49,7 @@
       "appwriteProgressDatabaseId": "6a3bec00003dbd992357",
       "appwriteProgressCollectionId": "dbprogress",
       "appwriteEventsCollectionId": "dbevents",
+    "appwritePhrasingCollectionId": "phrasing",
       "revenueCatApiKeyIos": "REPLACE_WITH_REVENUECAT_IOS_KEY",
       "revenueCatApiKeyAndroid": "goog_crUUMFsROgIfjlvuKxndhNoXXfa",
       "eas": {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Tag } from '../components';
+import { Screen, AppText, Button, Tag, Icon, type IconName } from '../components';
 import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { formatReflex } from '../lib/metrics';
 import { computeRecap, RECAP_INTERVAL_DAYS } from '../lib/recap';
@@ -78,13 +78,13 @@ export function RecapScreen({ navigation }: Props) {
         <RecapStat
           label="Fluency change"
           value={stats.improvement != null ? `${stats.improvement >= 0 ? '+' : ''}${stats.improvement}` : '—'}
-          icon="📈"
+          iconName="trending-up"
           highlight={stats.improvement != null && stats.improvement > 0}
         />
       </View>
 
       <View style={styles.footer}>
-        <Button label="📤  Share my week" onPress={() => shareCard(cardRef, share.message)} />
+        <Button label="Share my week" icon="share-2" onPress={() => shareCard(cardRef, share.message)} />
         <Button label="Done" variant="ghost" onPress={() => navigation.goBack()} />
       </View>
 
@@ -105,19 +105,26 @@ function RecapStat({
   label,
   value,
   icon,
+  iconName,
   highlight,
 }: {
   label: string;
   value: string;
-  icon: string;
+  icon?: string;
+  iconName?: IconName;
   highlight?: boolean;
 }) {
   return (
     <View style={[styles.stat, highlight && styles.statHighlight]}>
-      <AppText variant="caption" color={colors.textMuted}>
-        {icon} {label}
-      </AppText>
-      <AppText variant="title" color={highlight ? colors.success : colors.text} style={styles.statValue}>
+      <View style={styles.statLabelRow}>
+        {iconName ? (
+          <Icon name={iconName} size={13} color={highlight ? colors.accent : colors.textFaint} />
+        ) : null}
+        <AppText variant="caption" color={colors.textMuted}>
+          {iconName ? label : `${icon} ${label}`}
+        </AppText>
+      </View>
+      <AppText variant="title" color={highlight ? colors.accent : colors.text} style={styles.statValue}>
         {value}
       </AppText>
     </View>
@@ -145,8 +152,13 @@ const makeStyles = () => StyleSheet.create({
     gap: spacing.sm,
   },
   statHighlight: {
-    backgroundColor: colors.successSoft,
+    backgroundColor: colors.accentSoft,
     borderColor: 'transparent',
+  },
+  statLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   statValue: {
     fontWeight: '700',

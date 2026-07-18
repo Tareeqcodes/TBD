@@ -8,6 +8,7 @@ interface AnalyzeArgs {
   audioUri: string;
   mode: DrillMode;
   promptText: string;
+  category?: string; // prompt category, stored on captured phrasing items
   userId?: string | null; // anonymous session id (lets the backend cap apply)
   subscribed?: boolean; // paid users skip the daily cap
 }
@@ -18,6 +19,7 @@ export async function analyzeRep({
   audioUri,
   mode,
   promptText,
+  category,
   userId = null,
   subscribed = false,
 }: AnalyzeArgs): Promise<RepAnalysis> {
@@ -39,6 +41,7 @@ export async function analyzeRep({
         mimeType: 'audio/m4a',
         mode,
         promptText,
+        category,
         userId,
         subscribed,
         language: getActiveLanguage(),

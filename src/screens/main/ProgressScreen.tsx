@@ -1,11 +1,10 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { Screen, AppText, Button, StatTile, SectionHeader, Icon } from '../../components';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { BADGES } from '../../lib/badges';
-import { detectPatterns } from '../../lib/coaching';
 import { entitled } from '../../config/features';
 import { useAppStore } from '../../store/useAppStore';
 import type { RootStackParamList } from '../../navigation/types';
@@ -30,18 +29,15 @@ let styles: ReturnType<typeof makeStyles>;
 export function ProgressScreen() {
   styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { width } = useWindowDimensions();
+  // Three badge tiles per row, accounting for the screen's horizontal padding + gaps.
+  const badgeTileWidth = (width - spacing.lg * 2 - spacing.sm * 2) / 3;
   const streak = useAppStore((s) => s.streak);
   const activeDays = useAppStore((s) => s.activeDays);
   const earnedBadges = useAppStore((s) => s.badges);
   const earnedSet = useMemo(() => new Set(earnedBadges), [earnedBadges]);
-  const repLog = useAppStore((s) => s.byLang[s.activeLanguage].repLog);
   const isSubscribed = useAppStore((s) => s.isSubscribed);
   const canBeforeAfter = entitled(isSubscribed, 'before_after');
-  const canDeepCoaching = entitled(isSubscribed, 'deep_coaching');
-  const allPatterns = useMemo(() => detectPatterns(repLog), [repLog]);
-  // Free: most recent pattern only. Paid (or dev-unlocked): the full list.
-  const patterns = canDeepCoaching ? allPatterns.slice(0, 3) : allPatterns.slice(0, 1);
-  const lockedInsights = !canDeepCoaching && allPatterns.length > 1;
 
   const { days, activeSet, today, practiced } = useMemo(() => {
     const set = new Set(activeDays);
@@ -56,16 +52,23 @@ export function ProgressScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Progress</AppText>
+      <AppText variant="largeTitle">Progress</AppText>
 
       <View style={styles.statsRow}>
-        <Stat label="Current streak" value={`${streak.current}`} />
-        <Stat label="Longest" value={`${streak.longest}`} />
+        <StatTile label="Current streak" value={`${streak.current}`} size="lg" sub="days" mono />
+        <StatTile label="Longest" value={`${streak.longest}`} size="lg" sub="days" mono />
       </View>
 
-      <AppText variant="label" color={colors.textMuted} style={styles.sectionLabel}>
-        LAST {WEEKS} WEEKS
-      </AppText>
+      <View style={styles.heatHeader}>
+        <AppText variant="overline" color={colors.textMuted}>
+          LAST {WEEKS} WEEKS
+        </AppText>
+        {practiced > 0 ? (
+          <AppText variant="caption" color={colors.amber} mono>
+            {practiced} / {DAYS}
+          </AppText>
+        ) : null}
+      </View>
       <View style={styles.heatmap}>
         {days.map((date) => {
           const active = activeSet.has(date);
@@ -82,79 +85,48 @@ export function ProgressScreen() {
           );
         })}
       </View>
-      <AppText variant="caption" color={colors.textFaint} style={styles.note}>
-        {practiced > 0
-          ? `Practiced ${practiced} of the last ${DAYS} days. Keep the chain going.`
-          : 'Finish a session to light up today.'}
-      </AppText>
-
-      <AppText variant="label" color={colors.textMuted} style={styles.sectionLabel}>
-        COACHING
-      </AppText>
-      {patterns.length > 0 ? (
-        patterns.map((p) => (
-          <View key={p.id} style={styles.insight}>
-            <AppText variant="label">{p.observation}</AppText>
-            <AppText variant="caption" color={colors.textMuted} style={styles.insightTip}>
-              💡 {p.tip}
-            </AppText>
-          </View>
-        ))
-      ) : (
-        <AppText variant="caption" color={colors.textFaint}>
-          Keep drilling — patterns appear here once we've seen a handful of reps.
+      {practiced === 0 ? (
+        <AppText variant="caption" color={colors.textFaint} style={styles.note}>
+          Finish a session to light up today.
         </AppText>
-      )}
-      {lockedInsights ? (
-        <Button
-          label="🔒  Unlock all coaching insights"
-          variant="ghost"
-          onPress={() => navigation.navigate('Paywall')}
-          style={styles.hearBtn}
-        />
       ) : null}
+
       <Button
-        label={canBeforeAfter ? '🎧  Hear your progress' : '🔒  Hear your progress (Pro)'}
+        label={canBeforeAfter ? 'See your improvement' : 'See your improvement (Pro)'}
+        icon={canBeforeAfter ? 'trending-up' : 'lock'}
         variant="secondary"
         onPress={() => navigation.navigate(canBeforeAfter ? 'BeforeAfter' : 'Paywall')}
         style={styles.hearBtn}
       />
 
-      <AppText variant="label" color={colors.textMuted} style={styles.sectionLabel}>
-        BADGES
-      </AppText>
+      <SectionHeader>BADGES</SectionHeader>
       <View style={styles.badges}>
         {BADGES.map((b) => {
           const earned = earnedSet.has(b.id);
           return (
-            <View key={b.id} style={[styles.badge, !earned && styles.badgeLocked]}>
-              <AppText variant="title" style={!earned ? styles.lockedEmoji : undefined}>
-                {earned ? b.emoji : '🔒'}
-              </AppText>
-              <View style={styles.badgeText}>
-                <AppText variant="label" color={earned ? colors.text : colors.lockedText}>
-                  {b.title}
-                </AppText>
-                <AppText variant="caption" color={earned ? colors.textMuted : colors.lockedText}>
-                  {b.description}
-                </AppText>
+            <View
+              key={b.id}
+              style={[styles.badgeTile, { width: badgeTileWidth }, !earned && styles.badgeLocked]}
+              accessible
+              accessibilityLabel={`${b.title}${earned ? ', earned' : ', locked'}. ${b.description}`}
+            >
+              <View style={styles.badgeIcon}>
+                <Icon name={b.icon} size={30} color={earned ? colors.accent : colors.textFaint} />
               </View>
+              <AppText
+                variant="caption"
+                color={earned ? colors.text : colors.lockedText}
+                center
+                numberOfLines={2}
+                style={styles.badgeTitle}
+              >
+                {b.title}
+              </AppText>
             </View>
           );
         })}
       </View>
     </Screen>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.stat}>
-      <AppText variant="display">{value}</AppText>
-      <AppText variant="caption" color={colors.textMuted}>
-        {label}
-      </AppText>
-    </View>
   );
 }
 
@@ -164,17 +136,12 @@ const makeStyles = () => StyleSheet.create({
     gap: spacing.md,
     marginTop: spacing.lg,
   },
-  stat: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.lg,
-  },
-  sectionLabel: {
+  heatHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginTop: spacing.xl,
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   heatmap: {
     flexDirection: 'row',
@@ -190,53 +157,45 @@ const makeStyles = () => StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   cellActive: {
-    backgroundColor: colors.accent,
+    backgroundColor: colors.amber,
   },
   cellToday: {
     borderWidth: 2,
-    borderColor: colors.accent,
+    borderColor: colors.amber,
   },
   note: {
     marginTop: spacing.md,
   },
-  insight: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
-    gap: spacing.xs,
-  },
-  insightTip: {
-    marginTop: spacing.xs,
-  },
   hearBtn: {
-    marginTop: spacing.sm,
+    marginTop: spacing.lg,
   },
   badges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
+  badgeTile: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
+    borderRadius: radius.card,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: 96,
+    justifyContent: 'center',
+    ...shadows.card,
   },
   badgeLocked: {
     backgroundColor: colors.locked,
     borderColor: 'transparent',
   },
-  lockedEmoji: {
-    opacity: 0.7,
+  badgeIcon: {
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  badgeText: {
-    flex: 1,
-    gap: 2,
+  badgeTitle: {
+    marginTop: spacing.xs,
   },
 });
 

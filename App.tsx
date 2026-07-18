@@ -11,6 +11,7 @@ import {
   PlusJakartaSans_700Bold,
   PlusJakartaSans_800ExtraBold,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
 import { ensureSession } from './src/services/session';
@@ -19,6 +20,7 @@ import { syncDailyReminder, configureNotifications } from './src/services/notifi
 import { initPurchases } from './src/services/purchases';
 import { logEvent } from './src/services/analytics';
 import { ThemeProvider, useTheme } from './src/theme';
+import { ToastProvider } from './src/components';
 
 // Show reminders even if the app is foregrounded (no-op under Expo Go).
 configureNotifications();
@@ -58,6 +60,8 @@ export default function App() {
     PlusJakartaSans_600SemiBold,
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
+    JetBrainsMono_500Medium,
+    JetBrainsMono_700Bold,
   });
 
   // Wait for persisted state (streaks, progress, settings) to load before the
@@ -111,7 +115,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <ThemedRoot ready={hydrated && fontsLoaded} />
+        <ToastProvider>
+          <ThemedRoot ready={hydrated && fontsLoaded} />
+        </ToastProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

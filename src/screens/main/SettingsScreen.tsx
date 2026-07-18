@@ -1,21 +1,29 @@
-import React from 'react';
-import { Pressable, StyleSheet, Switch, View } from 'react-native';
-import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import React, { useState } from 'react';
+import {
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  UIManager,
+  View,
+} from 'react-native';
+import { Screen, AppText, SegmentedControl, Icon, type IconName } from '../../components';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
+import Constants from 'expo-constants';
 import { useAppStore, type Language, type ThemePreference } from '../../store/useAppStore';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
-import { syncDailyReminder, notificationsSupported } from '../../services/notifications';
+import { APP_NAME, APP_TAGLINE } from '../../constants/brand';
+import { syncDailyReminder } from '../../services/notifications';
 
-// Daily-reminder presets (value = "HH:mm", null = off).
-const REMINDER_OPTIONS: { label: string; value: string | null }[] = [
-  { label: 'Off', value: null },
-  { label: 'Morning', value: '08:00' },
-  { label: 'Midday', value: '12:30' },
-  { label: 'Evening', value: '18:00' },
-  { label: 'Night', value: '20:30' },
-];
+// Enable smooth expand/collapse (the nested TTS row) on Android too.
+if (
+  Platform.OS === 'android' &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
-// Screen 9. Track framing, countdown duration (2–5s), notifications.
 // Appearance options for the theme segmented control.
 const THEME_OPTIONS: { label: string; value: ThemePreference }[] = [
   { label: 'System', value: 'system' },
@@ -23,10 +31,26 @@ const THEME_OPTIONS: { label: string; value: ThemePreference }[] = [
   { label: 'Dark', value: 'dark' },
 ];
 
+const DEFAULT_REMINDER = '08:00';
+
+const pad = (n: number) => n.toString().padStart(2, '0');
+
+// "HH:mm" (24h) → a friendly 12h split for display.
+function display12(hhmm: string) {
+  const [h, m] = hhmm.split(':').map(Number);
+  const ampm = h < 12 ? 'AM' : 'PM';
+  return { hour12: h % 12 || 12, minute: pad(m), ampm };
+}
+
+// Shift a "HH:mm" time by a signed number of minutes, wrapping within the day.
+function shiftTime(hhmm: string, deltaMinutes: number): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const total = (((h * 60 + m + deltaMinutes) % 1440) + 1440) % 1440;
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
 export function SettingsScreen() {
   const styles = useThemedStyles(makeStyles);
-  const track = useAppStore((s) => s.track);
-  const setTrack = useAppStore((s) => s.setTrack);
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const setCountdownSeconds = useAppStore((s) => s.setCountdownSeconds);
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
@@ -37,11 +61,34 @@ export function SettingsScreen() {
   const setLanguages = useAppStore((s) => s.setLanguages);
   const themePreference = useAppStore((s) => s.themePreference);
   const setThemePreference = useAppStore((s) => s.setThemePreference);
-  const resetOnboarding = useAppStore((s) => s.resetOnboarding);
+  const handsFreeModeEnabled = useAppStore((s) => s.handsFreeModeEnabled);
+  const setHandsFreeMode = useAppStore((s) => s.setHandsFreeMode);
 
-  const onPickReminder = (value: string | null) => {
+  // The working time; remembered locally so toggling the reminder off and back
+  // on restores the last-picked time instead of resetting to the default.
+  // Ink on-state for all toggles, replacing the iOS system green.
+  const switchTrack = { false: colors.surfaceAlt, true: colors.accent };
+
+  const [draft, setDraft] = useState(dailyReminderTime ?? DEFAULT_REMINDER);
+  const reminderOn = dailyReminderTime != null;
+  const { hour12, minute, ampm } = display12(draft);
+
+  const applyReminder = (value: string | null) => {
     setDailyReminderTime(value);
     syncDailyReminder(value);
+  };
+
+  const toggleReminder = (on: boolean) => applyReminder(on ? draft : null);
+
+  const adjustTime = (deltaMinutes: number) => {
+    const next = shiftTime(draft, deltaMinutes);
+    setDraft(next);
+    if (reminderOn) applyReminder(next);
+  };
+
+  const onToggleHandsFree = (value: boolean) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setHandsFreeMode(value);
   };
 
   const toggleLanguage = (lng: Language) => {
@@ -54,31 +101,19 @@ export function SettingsScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Settings</AppText>
+      <AppText variant="largeTitle">Settings</AppText>
 
-      <Section label="APPEARANCE">
-        <View style={styles.segment}>
-          {THEME_OPTIONS.map((opt) => {
-            const active = themePreference === opt.value;
-            return (
-              <Pressable
-                key={opt.value}
-                onPress={() => setThemePreference(opt.value)}
-                style={[styles.segmentItem, active && styles.segmentItemActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`${opt.label} appearance`}
-              >
-                <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
-                  {opt.label}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
+      <Section label="APPEARANCE" icon="moon">
+        <SegmentedControl
+          bare
+          options={THEME_OPTIONS}
+          value={themePreference}
+          onChange={setThemePreference}
+          getA11yLabel={(o) => `${o.label} appearance`}
+        />
       </Section>
 
-      <Section label="PRACTICE LANGUAGES">
+      <Section label="PRACTICE LANGUAGES" icon="globe">
         {LANGUAGE_ORDER.map((lng) => {
           const meta = LANGUAGE_META[lng];
           return (
@@ -86,6 +121,7 @@ export function SettingsScreen() {
               <Switch
                 value={languages.includes(lng)}
                 onValueChange={() => toggleLanguage(lng)}
+                trackColor={switchTrack}
                 accessibilityLabel={`Practise ${meta.label}`}
               />
             </Row>
@@ -93,108 +129,142 @@ export function SettingsScreen() {
         })}
       </Section>
 
-      <Section label="FRAMING">
-        <Row label="Fluent but freeze">
-          <Switch
-            value={track === 'fluent'}
-            onValueChange={() => setTrack('fluent')}
-          />
-        </Row>
-        <Row label="Speaking anxiety">
-          <Switch
-            value={track === 'anxiety'}
-            onValueChange={() => setTrack('anxiety')}
-          />
-        </Row>
-      </Section>
-
-      <Section label="COUNTDOWN">
-        <View style={styles.segment}>
-          {[2, 3, 4, 5].map((n) => {
-            const active = countdownSeconds === n;
-            return (
-              <Pressable
-                key={n}
-                onPress={() => setCountdownSeconds(n)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`${n} second countdown`}
-                style={[styles.segmentItem, active && styles.segmentItemActive]}
-              >
-                <AppText
-                  variant="label"
-                  color={active ? colors.onAccent : colors.textMuted}
-                >
-                  {n}s
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </Section>
-
-      <Section label="PROMPTS">
-        <Row label="Read prompts aloud (TTS)">
-          <Switch
-            value={ttsEnabled}
-            onValueChange={toggleTts}
-            accessibilityLabel="Read prompts aloud"
-          />
-        </Row>
-      </Section>
-
-      <Section label="DAILY REMINDER">
-        <View style={styles.segment}>
-          {REMINDER_OPTIONS.map((opt) => {
-            const active = dailyReminderTime === opt.value;
-            return (
-              <Pressable
-                key={opt.label}
-                onPress={() => onPickReminder(opt.value)}
-                style={[styles.segmentItem, active && styles.segmentItemActive]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={
-                  opt.value ? `Remind me in the ${opt.label.toLowerCase()}` : 'Reminders off'
-                }
-              >
-                <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
-                  {opt.label}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-        <AppText variant="caption" color={colors.textFaint} style={styles.reminderHint}>
-          {!notificationsSupported
-            ? 'Reminders need a development build — they don’t fire in Expo Go.'
-            : dailyReminderTime
-              ? `We'll nudge you daily at ${dailyReminderTime}.`
-              : 'A daily nudge is the easiest way to keep your streak alive.'}
-        </AppText>
-      </Section>
-
-      <View style={styles.dev}>
-        <AppText variant="caption" color={colors.textFaint}>
-          DEV
-        </AppText>
-        <Button
-          label="Reset onboarding"
-          variant="secondary"
-          onPress={resetOnboarding}
+      <Section label="COUNTDOWN" icon="clock">
+        <SegmentedControl
+          bare
+          options={[2, 3, 4, 5].map((n) => ({ label: `${n}s`, value: n }))}
+          value={countdownSeconds}
+          onChange={setCountdownSeconds}
+          getA11yLabel={(o) => `${o.value} second countdown`}
         />
+      </Section>
+
+      {/* Hands-Free — a feature card that feels rewarding to switch on. */}
+      <View style={[styles.featureCard, handsFreeModeEnabled && styles.featureCardOn]}>
+        <View style={styles.featureRow}>
+          <View style={[styles.iconTile, handsFreeModeEnabled && styles.iconTileOn]}>
+            <Icon name="headphones" size={20} color={colors.accent} />
+          </View>
+          <View style={styles.featureText}>
+            <View style={styles.titleRow}>
+              <AppText variant="heading">Hands-Free Mode</AppText>
+              {/* {handsFreeModeEnabled ? (
+                <View style={styles.onBadge}>
+                  <AppText variant="overline" color={colors.onAccent}>
+                    ON
+                  </AppText>
+                </View>
+              ) : null} */}
+            </View>
+            {/* <AppText variant="caption" color={colors.textMuted} style={styles.featureSub}>
+              Practice with your phone in your pocket
+            </AppText> */}
+          </View>
+          <Switch
+            value={handsFreeModeEnabled}
+            onValueChange={onToggleHandsFree}
+            trackColor={switchTrack}
+            accessibilityLabel="Hands-free mode"
+          />
+        </View>
+
+        {!handsFreeModeEnabled ? (
+          <View style={styles.subRow}>
+            <View style={styles.featureText}>
+              <AppText variant="label">Read prompts aloud</AppText>
+              {/* <AppText variant="caption" color={colors.textFaint} style={styles.featureSub}>
+                Hear each prompt spoken before you answer
+              </AppText> */}
+            </View>
+            <Switch
+              value={ttsEnabled}
+              onValueChange={toggleTts}
+              trackColor={switchTrack}
+              accessibilityLabel="Read prompts aloud"
+            />
+          </View>
+        ) : null}
+      </View>
+
+      {/* Daily Reminder — toggle + an inline time picker. */}
+      <View style={styles.featureCard}>
+        <View style={styles.featureRow}>
+          <View style={styles.iconTile}>
+            <Icon name="bell" size={20} color={colors.accent} />
+          </View>
+          <View style={styles.featureText}>
+            <AppText variant="heading">Daily Reminder</AppText>
+            {/* <AppText variant="caption" color={colors.textMuted} style={styles.featureSub}>
+              A daily nudge keeps your streak alive
+            </AppText> */}
+          </View>
+          <Switch
+            value={reminderOn}
+            onValueChange={toggleReminder}
+            trackColor={switchTrack}
+            accessibilityLabel="Daily reminder"
+          />
+        </View>
+
+        {reminderOn ? (
+          <View style={styles.timeWrap}>
+            <AppText variant="display" color={colors.accent} mono center>
+              {hour12}:{minute} {ampm}
+            </AppText>
+            <View style={styles.adjustRow}>
+              <TimeAdjust
+                label="Hour"
+                value={`${hour12}`}
+                onMinus={() => adjustTime(-60)}
+                onPlus={() => adjustTime(60)}
+              />
+              <TimeAdjust
+                label="Min"
+                value={minute}
+                onMinus={() => adjustTime(-5)}
+                onPlus={() => adjustTime(5)}
+              />
+            </View>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.about}>
+        <AppText variant="label" center>
+          {APP_NAME}
+        </AppText>
+        <AppText variant="caption" color={colors.textFaint} center>
+          {APP_TAGLINE}
+        </AppText>
+        <AppText variant="caption" color={colors.textFaint} center>
+          Version{' '}
+          <AppText variant="caption" color={colors.textFaint} mono>
+            {Constants.expoConfig?.version ?? '1.0.0'}
+          </AppText>
+        </AppText>
       </View>
     </Screen>
   );
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Section({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon?: IconName;
+  children: React.ReactNode;
+}) {
   const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.section}>
-      <AppText variant="label" color={colors.textMuted} style={styles.sectionLabel}>
-        {label}
-      </AppText>
+      <View style={styles.sectionHeader}>
+        {icon ? <Icon name={icon} size={13} color={colors.textMuted} /> : null}
+        <AppText variant="overline" color={colors.textMuted}>
+          {label}
+        </AppText>
+      </View>
       <View style={styles.sectionBody}>{children}</View>
     </View>
   );
@@ -210,19 +280,72 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+// A labelled −/+ adjuster for one field of the reminder time.
+function TimeAdjust({
+  label,
+  value,
+  onMinus,
+  onPlus,
+}: {
+  label: string;
+  value: string;
+  onMinus: () => void;
+  onPlus: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={styles.adjustCol}>
+      <AppText variant="overline" color={colors.textMuted}>
+        {label}
+      </AppText>
+      <View style={styles.adjustPill}>
+        <StepButton icon="minus" label={`Decrease ${label.toLowerCase()}`} onPress={onMinus} />
+        <AppText variant="title" mono center style={styles.adjustValue}>
+          {value}
+        </AppText>
+        <StepButton icon="plus" label={`Increase ${label.toLowerCase()}`} onPress={onPlus} />
+      </View>
+    </View>
+  );
+}
+
+function StepButton({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      style={({ pressed }) => [styles.stepBtn, pressed && styles.stepBtnPressed]}
+    >
+      <Icon name={icon} size={18} color={colors.accent} />
+    </Pressable>
+  );
+}
+
 const makeStyles = () => StyleSheet.create({
   section: {
     marginTop: spacing.xl,
   },
-  sectionLabel: {
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     marginBottom: spacing.sm,
   },
   sectionBody: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
+    borderRadius: radius.card,
+    ...shadows.card,
   },
   row: {
     flexDirection: 'row',
@@ -231,26 +354,100 @@ const makeStyles = () => StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
   },
-  segment: {
+  featureCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    padding: spacing.md,
+    marginTop: spacing.xl,
+    ...shadows.card,
+  },
+  featureCardOn: {
+    backgroundColor: colors.accentSoft,
+  },
+  featureRow: {
     flexDirection: 'row',
-    padding: spacing.xs,
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  iconTile: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconTileOn: {
+    backgroundColor: colors.surface,
+  },
+  featureText: {
+    flex: 1,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  onBadge: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+  },
+  featureSub: {
+    marginTop: 2,
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  timeWrap: {
+    marginTop: spacing.md,
+    paddingTop: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  adjustRow: {
+    flexDirection: 'row',
+    gap: spacing.xl,
+  },
+  adjustCol: {
+    alignItems: 'center',
     gap: spacing.xs,
   },
-  segmentItem: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.sm,
+  adjustPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  segmentItemActive: {
-    backgroundColor: colors.accent,
-  },
-  reminderHint: {
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-  },
-  dev: {
-    marginTop: spacing.xxl,
     gap: spacing.sm,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.pill,
+    padding: spacing.xs,
+  },
+  adjustValue: {
+    minWidth: 40,
+  },
+  stepBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.sm,
+  },
+  stepBtnPressed: {
+    opacity: 0.6,
+  },
+  about: {
+    marginTop: spacing.xxl,
+    gap: 2,
+    alignItems: 'center',
   },
 });

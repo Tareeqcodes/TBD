@@ -8,7 +8,7 @@ import {
   useAudioRecorder,
 } from 'expo-audio';
 import * as Speech from 'expo-speech';
-import { Screen, AppText, Button, Tag } from '../components';
+import { Screen, AppText, Button, Tag, Icon } from '../components';
 import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { naturalnessLabel } from '../lib/metrics';
 import { useAppStore } from '../store/useAppStore';
@@ -208,9 +208,12 @@ export function RehearsalScreen({ route, navigation }: Props) {
               {phase === 'thinking' ? (
                 <ActivityIndicator color={colors.onAccent} />
               ) : (
-                <AppText variant="label" color={colors.onAccent}>
-                  {phase === 'recording' ? '⏹  Stop & send' : '🎤  Tap to reply'}
-                </AppText>
+                <View style={styles.micRow}>
+                  <Icon name={phase === 'recording' ? 'square' : 'mic'} size={16} color={colors.onAccent} />
+                  <AppText variant="label" color={colors.onAccent}>
+                    {phase === 'recording' ? 'Stop & send' : 'Tap to reply'}
+                  </AppText>
+                </View>
               )}
             </Pressable>
             <Button
@@ -338,6 +341,11 @@ const makeStyles = () => StyleSheet.create({
   },
   micRecording: { backgroundColor: colors.record },
   micDisabled: { opacity: 0.5 },
+  micRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
 
   debrief: {
     backgroundColor: colors.surface,

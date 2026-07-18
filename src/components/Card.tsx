@@ -1,32 +1,45 @@
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Animated, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { usePressScale } from '../hooks/usePressScale';
 import { AppText } from './Text';
 import { Icon, type IconName } from './Icon';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface CardProps {
   title: string;
   subtitle?: string;
   icon?: IconName; // Feather icon name
   locked?: boolean;
+  /** Radio/selection mode: shows a check + accent styling instead of a chevron. */
+  selected?: boolean;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
-/** Ritual/destination card used on the Home dashboard. */
-export function Card({ title, subtitle, icon, locked, onPress, style }: CardProps) {
+/** Ritual/destination card used on the Home dashboard; also a selectable option. */
+export function Card({ title, subtitle, icon, locked, selected, onPress, style }: CardProps) {
   const styles = useThemedStyles(makeStyles);
+  const { scale, onPressIn, onPressOut } = usePressScale();
+  // Trailing affordance: lock when locked, a filled check when selectable+selected,
+  // an empty ring when selectable+unselected, otherwise a navigation chevron.
+  const isSelectable = selected !== undefined;
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress}
-      accessibilityRole="button"
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      disabled={!onPress}
+      accessibilityRole={isSelectable ? 'radio' : 'button'}
       accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
       accessibilityHint={locked ? 'Locked' : undefined}
-      accessibilityState={{ disabled: !onPress }}
-      style={({ pressed }) => [
+      accessibilityState={{ disabled: !onPress, selected: selected }}
+      style={[
         styles.card,
         locked && styles.locked,
-        pressed && styles.pressed,
+        selected && styles.selected,
+        { transform: [{ scale }] },
         style,
       ]}
     >
@@ -50,33 +63,54 @@ export function Card({ title, subtitle, icon, locked, onPress, style }: CardProp
             </AppText>
           ) : null}
         </View>
-        <Icon
-          name={locked ? 'lock' : 'chevron-right'}
-          size={18}
-          color={locked ? colors.lockedText : colors.textFaint}
-        />
+        {isSelectable ? (
+          <View style={[styles.radio, selected && styles.radioOn]}>
+            {selected ? <Icon name="check" size={14} color={colors.onAccent} /> : null}
+          </View>
+        ) : (
+          <Icon
+            name={locked ? 'lock' : 'chevron-right'}
+            size={18}
+            color={locked ? colors.lockedText : colors.textFaint}
+          />
+        )}
       </View>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
 const makeStyles = () => StyleSheet.create({
   card: {
-    backgroundColor: colors.background,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
     padding: spacing.md,
-    ...shadows.sm,
+    ...shadows.card,
   },
   locked: {
     backgroundColor: colors.locked,
-    borderColor: 'transparent',
     shadowOpacity: 0,
     elevation: 0,
   },
+  selected: {
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    backgroundColor: colors.surface,
+  },
   pressed: {
     opacity: 0.9,
+  },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: radius.pill,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOn: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accent,
   },
   row: {
     flexDirection: 'row',

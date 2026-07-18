@@ -13,3 +13,18 @@ export const MIN_SPEAK_MS = 1500;
 
 /** How often the recording monitor checks duration + metering. */
 export const MONITOR_INTERVAL_MS = 200;
+
+// --- Stuck Helper (Feature 1) -------------------------------------------
+// If the user freezes right at the start (never gets a word out), surface a
+// gentle recovery-phrase hint after a few seconds of continuous silence and
+// give them extra time to recover, instead of the normal quick silence stop.
+
+/** Continuous silence (while still frozen) before the hint slides up. */
+export const STUCK_HINT_MS = 3000;
+
+/**
+ * How long to wait out an all-silence (never-spoke) rep before giving up.
+ * Longer than SILENCE_HANG_MS so the hint has time to actually help; well
+ * under every mode's hard recording cap.
+ */
+export const STUCK_GIVEUP_MS = 7000;

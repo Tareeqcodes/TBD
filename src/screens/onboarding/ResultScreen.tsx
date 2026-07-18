@@ -6,7 +6,7 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { Screen, AppText, Button, Tag } from '../../components';
+import { Screen, AppText, Button, Tag, StatTile, Stepper } from '../../components';
 import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { demoScenario } from '../../constants/prompts';
 import { flowWpm } from '../../lib/metrics';
@@ -70,12 +70,14 @@ export function ResultScreen({ route, navigation }: Props) {
 
   return (
     <Screen scroll>
+      <Stepper step={5} total={7} style={styles.stepper} />
       <Tag label="YOUR RESULT" color={colors.text} />
 
       {audioUri ? (
         <View style={styles.playback}>
           <Button
-            label={status.playing ? '❚❚  Pause' : status.didJustFinish ? '↻  Replay' : '▶  Play your rep'}
+            label={status.playing ? 'Pause' : status.didJustFinish ? 'Replay' : 'Play your rep'}
+            icon={status.playing ? 'pause' : status.didJustFinish ? 'rotate-ccw' : 'play'}
             variant="secondary"
             onPress={togglePlay}
           />
@@ -96,12 +98,12 @@ export function ResultScreen({ route, navigation }: Props) {
       <View style={styles.footer}>
         {analysis?.status === 'no_speech' ? (
           <>
-            <Button label="↻  Try again" onPress={retry} />
+            <Button label="Try again" icon="rotate-ccw" onPress={retry} />
             <Button label="Skip" variant="ghost" onPress={skip} />
           </>
         ) : (
           <>
-            <Button label="Save my progress  →" onPress={saveProgress} />
+            <Button label="Save my progress" onPress={saveProgress} />
             <Button label="Maybe later" variant="ghost" onPress={skip} />
           </>
         )}
@@ -158,8 +160,14 @@ function ResultBody({
       </View>
 
       <View style={styles.tiles}>
-        <Stat label="Naturalness" value={naturalness.value} valueColor={naturalness.color} />
-        <Stat label="Pace" value={pace.value} valueColor={pace.color} />
+        <StatTile
+          label="Naturalness"
+          value={naturalness.value}
+          valueColor={naturalness.color}
+          size="sm"
+          labelPosition="top"
+        />
+        <StatTile label="Pace" value={pace.value} valueColor={pace.color} size="sm" labelPosition="top" />
       </View>
 
       {feedback?.suggested_alternative_phrasing ? (
@@ -222,19 +230,6 @@ function paceTile(wpm: number | null) {
   return { value: 'Natural', color: colors.success };
 }
 
-function Stat({ label, value, valueColor }: { label: string; value: string; valueColor: string }) {
-  return (
-    <View style={styles.tile}>
-      <AppText variant="caption" color={colors.textMuted}>
-        {label}
-      </AppText>
-      <AppText variant="heading" color={valueColor} style={styles.tileValue}>
-        {value}
-      </AppText>
-    </View>
-  );
-}
-
 function Notice({ tone, title, body }: { tone: string; title: string; body: string }) {
   return (
     <View style={[styles.notice, { borderColor: tone }]}>
@@ -249,6 +244,7 @@ function Notice({ tone, title, body }: { tone: string; title: string; body: stri
 }
 
 const makeStyles = () => StyleSheet.create({
+  stepper: { marginBottom: spacing.md },
   playback: { marginTop: spacing.md },
   loading: {
     backgroundColor: colors.surface,
@@ -271,14 +267,6 @@ const makeStyles = () => StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.sm,
   },
-  tile: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  tileValue: { fontWeight: '600' },
   suggestion: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,

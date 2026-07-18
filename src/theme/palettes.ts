@@ -6,67 +6,87 @@
 // re-export's require to the top of index.ts — so ThemeContext would read
 // `lightColors` before it was assigned (undefined), crashing in light mode.
 // Keeping palettes here means ThemeContext imports a fully-initialized module.
+//
+// WARM direction (E-Learning reference): a warm off-white ground, white cards
+// that lift on soft shadow, near-black INK for text + primary actions, and a
+// single warm AMBER accent reserved for progress/achievement only.
+//
+// Token note: `accent` is the primary ACTION color and is INK (dark) — so
+// buttons/tabs/selection read dark, per the brief. Amber lives in its own
+// `amber*` tokens and must ONLY mark progress/achievement (streak, XP, badges,
+// completed heatmap). Never amber body text; ≤4 amber elements per screen.
 
-// Light: calm and clean — white surfaces, soft lavender cards, thin borders.
 export const lightColors = {
-  background: '#FFFFFF',
-  surface: '#F5F4FB', // soft lavender-gray card
-  surfaceAlt: '#ECEBF6', // slightly deeper
-  border: '#E7E5F1',
-  borderStrong: '#D9D6EA',
+  background: '#F9F8F5', // warm off-white — never pure white
+  surface: '#FFFFFF', // cards sit on top of the background
+  surfaceAlt: '#F0EEE9', // inactive states, empty heatmap cells (= surfaceTint)
+  surfaceTint: '#F0EEE9',
+  border: '#ECEAE4', // faint; cards mostly rely on shadow now
+  borderStrong: '#DDD9D1',
 
-  text: '#231F47', // deep indigo ink (primary)
-  textMuted: '#5C5878', // secondary
-  textFaint: '#9A97AD', // tertiary
+  text: '#1E1B2E', // ink — headings, primary text, primary buttons
+  textMuted: '#5A5670', // inkSecondary
+  textFaint: '#9A96AD', // inkTertiary — labels, captions, units
 
-  // Primary accent — actions / "go" states.
-  accent: '#534AB7',
-  accentSoft: '#EEEDFE',
-  onAccent: '#FFFFFF', // text/icons on an accent fill
+  // Primary ACTION color = ink (dark). Most former-accent usages (buttons,
+  // tabs, selection, rings) resolve dark through this.
+  accent: '#1E1B2E',
+  accentSoft: '#F0EEE9', // neutral tint (decorative surfaces)
+  onAccent: '#F9F8F5', // light text/icons on the ink action color
+
+  // AMBER — progress / achievement ONLY.
+  amber: '#F5A623',
+  amberSoft: '#FDF0DA', // amber tint background
+  amberDeep: '#7A4A0F', // text/icons on an amber fill
 
   // Recording / live pressure + flagged fillers.
-  record: '#DB4F57',
+  record: '#D64550',
 
-  success: '#0F6E56',
-  successSoft: '#E1F5EE',
-  warning: '#BA7517',
-  warningSoft: '#FAEEDA',
+  success: '#0F7B5A',
+  successSoft: '#E4F2EC',
+  warning: '#B8791B',
+  warningSoft: '#F6EAD3',
 
   // Locked / "coming soon" surfaces.
-  locked: '#F1F0F7',
-  lockedText: '#9A97AD',
+  locked: '#F0EEE9',
+  lockedText: '#9A96AD',
 } as const;
 
 export type ColorScheme = 'light' | 'dark';
 // A writable map of the same keys (proxy/dark palette use string values).
 export type Colors = { -readonly [K in keyof typeof lightColors]: string };
 
-// Dark: deep indigo-black surfaces, brighter accent so it pops, soft-tinted
-// semantic backgrounds. Keys mirror lightColors exactly.
+// Warm-dark: warm near-black grounds, cream INK (so primary actions invert to a
+// light fill with dark text), amber unchanged in meaning. Keys mirror light.
 export const darkColors: Colors = {
-  background: '#131019', // deep indigo-black
-  surface: '#1C1926', // raised card
-  surfaceAlt: '#252230',
-  border: '#2C2838',
-  borderStrong: '#3B3650',
+  background: '#17130F',
+  surface: '#211C17',
+  surfaceAlt: '#2B241D',
+  surfaceTint: '#2B241D',
+  border: '#332B22',
+  borderStrong: '#463B2E',
 
-  text: '#EEECF7', // near-white, lavender-tinted
-  textMuted: '#A6A1BC',
-  textFaint: '#6F6A83',
+  text: '#F4F0EA', // warm off-white
+  textMuted: '#B4A99A',
+  textFaint: '#7E7568',
 
-  accent: '#A79EFF', // brighter indigo for contrast on dark
-  accentSoft: '#272249', // deep indigo fill
-  onAccent: '#17141F', // dark ink reads on the bright accent
+  accent: '#F4F0EA', // action color inverts to light on dark
+  accentSoft: '#2B241D',
+  onAccent: '#17130F', // dark text on the light action fill
 
-  record: '#F2666E',
+  amber: '#F7B24A',
+  amberSoft: '#3A2A12',
+  amberDeep: '#F2D3A0',
 
-  success: '#3CCB9E',
-  successSoft: '#153229',
+  record: '#F2707A',
+
+  success: '#34C79B',
+  successSoft: '#16352C',
   warning: '#E3A748',
   warningSoft: '#3A2D15',
 
-  locked: '#1C1926',
-  lockedText: '#6F6A83',
+  locked: '#211C17',
+  lockedText: '#7E7568',
 };
 
 // The palette the proxy currently resolves against. ThemeProvider swaps this

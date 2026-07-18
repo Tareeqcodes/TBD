@@ -16,11 +16,11 @@ const RECENT = 10;
 const MIN_REPS = 4;
 
 const FILLER_TIPS: Record<string, string> = {
-  like: "Swap “like” for a half-second pause — silence reads as confidence, not a gap.",
+  like: "Swap “like” for a half-second pause silence reads as confidence, not a gap.",
   um: "When you feel an “um” coming, breathe instead. A pause beats a filler.",
   uh: "Replace “uh” with a brief stop. Your listener barely notices a pause.",
-  so: "You're starting sentences with “so” — try leading with the point itself.",
-  'you know': "“You know” is a comfort word — trust that your listener is following.",
+  so: "You're starting sentences with “so”  try leading with the point itself.",
+  'you know': "“You know” is a comfort word  trust that your listener is following.",
   actually: "Drop “actually” unless you're correcting something — it's usually filler.",
   basically: "“Basically” signals a summary you can just... say. Cut it.",
   literally: "Save “literally” for when something is literally true.",
@@ -47,8 +47,8 @@ export function detectPatterns(repLog: RepLogEntry[]): CoachPattern[] {
     patterns.push({
       id: 'naturalness',
       kind: 'naturalness',
-      observation: `Your phrasing has sounded a little off in ${offReps} of your last ${recent.length} reps — usually word pairings.`,
-      tip: 'Collect the verb+noun combos natives use (make a decision, take a break, pay attention) and reach for those.',
+      observation: `Phrasing slipped in ${offReps} of your last ${recent.length} reps.`,
+      tip: 'Lean on native verb+noun combos “make a decision”, “take a break”.',
       severity: 120 + offReps,
     });
   }
@@ -71,7 +71,7 @@ export function detectPatterns(repLog: RepLogEntry[]): CoachPattern[] {
     patterns.push({
       id: `filler-${topWord}`,
       kind: 'filler',
-      observation: `You lean on “${topWord}” — it showed up in ${topCount} of your last ${recent.length} reps.`,
+      observation: `“${topWord}” crept into ${topCount} of your last ${recent.length} reps.`,
       tip: FILLER_TIPS[topWord] ?? `“${topWord}” is becoming a crutch — try a short pause in its place.`,
       severity: 100 + topCount,
     });
@@ -84,8 +84,8 @@ export function detectPatterns(repLog: RepLogEntry[]): CoachPattern[] {
     patterns.push({
       id: 'reflex-slow',
       kind: 'reflex',
-      observation: `Your starts run slow — averaging ${(avgReflex / 1000).toFixed(1)}s to your first word.`,
-      tip: "Don't wait for the perfect opening — start with your gut reaction, even mid-thought.",
+      observation: `Slow starts — ${(avgReflex / 1000).toFixed(1)}s to your first word on average.`,
+      tip: 'Start on your gut reaction, even mid-thought.',
       severity: 80 + Math.round((avgReflex - 2500) / 100),
     });
   }
@@ -96,8 +96,8 @@ export function detectPatterns(repLog: RepLogEntry[]): CoachPattern[] {
     patterns.push({
       id: `category-${wc.category}`,
       kind: 'category',
-      observation: `${wc.label} prompts trip you up most — your scores there run lower.`,
-      tip: `Run a few ${wc.label.toLowerCase()} prompts back-to-back to build that reflex.`,
+      observation: `${wc.label} prompts score lowest for you right now.`,
+      tip: `Run a few ${wc.label.toLowerCase()} prompts back-to-back.`,
       severity: 60 + Math.round(wc.gap),
     });
   }

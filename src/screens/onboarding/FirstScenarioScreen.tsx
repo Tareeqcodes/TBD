@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Tag } from '../../components';
+import { Screen, AppText, Button, Tag, Stepper } from '../../components';
 import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { demoScenario } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
@@ -42,6 +42,7 @@ export function FirstScenarioScreen({ navigation }: Props) {
 
   return (
     <Screen>
+      <Stepper step={4} total={7} style={styles.stepper} />
       <Tag label="YOUR FIRST SCENARIO" color={colors.text} />
 
       <View style={styles.card}>
@@ -71,7 +72,7 @@ export function FirstScenarioScreen({ navigation }: Props) {
             {`Speak when the timer ends · up to ${demo.maxSeconds}s`}
           </AppText>
           <View style={styles.cta}>
-            <Button label="▶  Start speaking" onPress={() => setStarted(true)} />
+            <Button label="Start speaking" icon="play" onPress={() => setStarted(true)} />
           </View>
         </View>
       )}
@@ -180,6 +181,9 @@ function Recorder({
 }
 
 const makeStyles = () => StyleSheet.create({
+  stepper: {
+    marginBottom: spacing.md,
+  },
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,

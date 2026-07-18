@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button } from '../../components';
+import { Screen, AppText, Button, Stepper } from '../../components';
 import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
@@ -14,6 +14,7 @@ export function EnableMicScreen({ navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   return (
     <Screen>
+      <Stepper step={3} total={7} />
       <View style={styles.body}>
         <View style={styles.iconTile}>
           <AppText style={styles.icon}>🎙️</AppText>

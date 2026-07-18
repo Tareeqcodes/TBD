@@ -1,8 +1,8 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { Screen, AppText, Button, Stepper } from '../../components';
+import { colors, spacing, useThemedStyles } from '../../theme';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'Welcome'>;
@@ -13,14 +13,8 @@ export function WelcomeScreen({ navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   return (
     <Screen>
+      <Stepper step={1} total={7} />
       <View style={styles.body}>
-        {/* Segmented progress bar (mockup) */}
-        <View style={styles.segments}>
-          <View style={[styles.seg, styles.segActive]} />
-          <View style={styles.seg} />
-          <View style={styles.seg} />
-        </View>
-
         <AppText variant="display" style={styles.headline}>
           Practice{'\n'}speaking,{'\n'}out loud.
         </AppText>
@@ -32,7 +26,8 @@ export function WelcomeScreen({ navigation }: Props) {
 
       <View style={styles.footer}>
         <Button
-          label="🎙  Try one — free"
+          label="Try one  free"
+          icon="mic"
           onPress={() => navigation.navigate('LanguageSelection')}
         />
         <AppText variant="caption" color={colors.textFaint} center style={styles.fine}>
@@ -47,21 +42,6 @@ const makeStyles = () => StyleSheet.create({
   body: {
     flex: 1,
     justifyContent: 'center',
-  },
-  segments: {
-    flexDirection: 'row',
-    gap: spacing.xs + 1,
-    marginBottom: spacing.lg,
-  },
-  seg: {
-    width: 14,
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft,
-  },
-  segActive: {
-    width: 34,
-    backgroundColor: colors.accent,
   },
   headline: {
     lineHeight: 38,

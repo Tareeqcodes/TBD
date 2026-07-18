@@ -17,6 +17,9 @@ export const appwriteConfig = {
   progressCollectionId: extra.appwriteProgressCollectionId ?? '',
   // Product analytics events (optional — same database as progress).
   eventsCollectionId: extra.appwriteEventsCollectionId ?? '',
+  // Phrasing-collection review items (same database as progress). Written
+  // server-side by analyze-rep; read by the client from Phase 2b on.
+  phrasingCollectionId: extra.appwritePhrasingCollectionId ?? '',
 };
 
 /** True once the placeholders in app.json have been filled with real IDs. */
@@ -31,3 +34,7 @@ export const isProgressSyncConfigured =
 /** True once the analytics events collection is configured. */
 export const isAnalyticsConfigured =
   filled(appwriteConfig.progressDatabaseId) && filled(appwriteConfig.eventsCollectionId);
+
+/** True once the phrasing-collection review collection is configured. */
+export const isPhrasingConfigured =
+  filled(appwriteConfig.progressDatabaseId) && filled(appwriteConfig.phrasingCollectionId);

@@ -11,6 +11,13 @@ import {
 } from '../lib/gamification';
 import { BADGE_RULES, type BadgeId } from '../lib/badges';
 import { coachTipFor } from '../lib/coaching';
+import {
+  applyRepToPhrasings,
+  type PhrasingMemory,
+  type RepIssue,
+  type RepPhrasingChange,
+  type SessionPhrasingChange,
+} from '../lib/phrasingMemory';
 
 // --- Domain types --------------------------------------------------------
 
@@ -58,6 +65,9 @@ export interface RepLogEntry {
   // Naturalness (primary signal) — for recurring-phrasing pattern detection
   naturalness: 'natural' | 'a_little_off' | 'unnatural' | null;
   naturalnessIssueCount: number;
+  // Feature 1 — whether the Stuck Helper hint fired (user froze). Lets coaching
+  // later detect users who consistently freeze. Optional on old persisted reps.
+  usedHint?: boolean;
 }
 
 export interface RepInput {
@@ -72,6 +82,7 @@ export interface RepInput {
   audioUri?: string | null;
   naturalness?: 'natural' | 'a_little_off' | 'unnatural' | null;
   naturalnessIssueCount?: number;
+  usedHint?: boolean;
 }
 
 export interface RepOutcome {
@@ -147,6 +158,8 @@ interface AppState {
   ttsEnabled: boolean;
   dailyReminderTime: string | null;
   themePreference: ThemePreference;
+  // Feature 2 — Hands-free / Call mode: prompts read aloud, screen optional.
+  handsFreeModeEnabled: boolean;
 
   // Progress — SHARED across languages (one habit, persisted + cloud-synced)
   streak: StreakState;
@@ -163,6 +176,10 @@ interface AppState {
   // Per-language skill progress: bests, histories, repLog, daily prompts cache.
   byLang: Record<Language, LangProgress>;
 
+  // Local phrasing memory — a persisted tally of unnatural phrases (Phase 2),
+  // shared across languages, capped at 100. No cloud sync.
+  phrasings: PhrasingMemory[];
+
   // Adaptive coaching — micro-coaching cooldown (shared)
   lastTipShownReps: number;
 
@@ -173,6 +190,8 @@ interface AppState {
   sessionReflexes: number[];
   sessionNaturalness: ('natural' | 'a_little_off' | 'unnatural')[];
   sessionIssues: number;
+  // Phrasing changes accumulated across the current session (for the summary).
+  sessionPhrasingChanges: SessionPhrasingChange[];
 
   demoRep: Rep | null;
 
@@ -195,6 +214,7 @@ interface AppState {
   toggleTts: () => void;
   setDailyReminderTime: (time: string | null) => void;
   setThemePreference: (preference: ThemePreference) => void;
+  setHandsFreeMode: (value: boolean) => void;
   setDailyPrompts: (date: string, prompts: string[]) => void;
   setDemoRep: (rep: Rep | null) => void;
 
@@ -202,6 +222,8 @@ interface AppState {
   startSession: () => void;
   /** Process a completed rep: XP, combo, bests, badges. Returns what changed. */
   completeRep: (input: RepInput) => RepOutcome;
+  /** Fold a rep's naturalness issues into the local phrasing memory. */
+  recordRepPhrasings: (issues: RepIssue[]) => RepPhrasingChange;
   /** Apply daily streak math + session badges once a session finishes. */
   registerSessionCompleted: () => SessionOutcome;
   /** Mark the current recap as viewed (resets the 7-day recap cadence). */
@@ -240,6 +262,7 @@ export const useAppStore = create<AppState>()(
       ttsEnabled: false,
       dailyReminderTime: null,
       themePreference: 'system',
+      handsFreeModeEnabled: false,
 
       streak: initialStreak,
       activeDays: [],
@@ -253,6 +276,7 @@ export const useAppStore = create<AppState>()(
 
       byLang: { en: emptyLangProgress(), es: emptyLangProgress() },
       lastTipShownReps: 0,
+      phrasings: [],
 
       combo: 0,
       sessionXp: 0,
@@ -260,6 +284,7 @@ export const useAppStore = create<AppState>()(
       sessionReflexes: [],
       sessionNaturalness: [],
       sessionIssues: 0,
+      sessionPhrasingChanges: [],
 
       demoRep: null,
 
@@ -303,6 +328,7 @@ export const useAppStore = create<AppState>()(
       toggleTts: () => set((s) => ({ ttsEnabled: !s.ttsEnabled })),
       setDailyReminderTime: (time) => set({ dailyReminderTime: time }),
       setThemePreference: (preference) => set({ themePreference: preference }),
+      setHandsFreeMode: (value) => set({ handsFreeModeEnabled: value }),
       setDailyPrompts: (date, prompts) =>
         set((s) => ({
           byLang: {
@@ -321,9 +347,23 @@ export const useAppStore = create<AppState>()(
           sessionReflexes: [],
           sessionNaturalness: [],
           sessionIssues: 0,
+          sessionPhrasingChanges: [],
           combo: 0,
           sessionXp: 0,
         }),
+
+      recordRepPhrasings: (issues) => {
+        const now = new Date().toISOString();
+        const s = get();
+        const { next, change } = applyRepToPhrasings(s.phrasings, issues, now);
+        const sessionPhrasingChanges: SessionPhrasingChange[] = [
+          ...s.sessionPhrasingChanges,
+          ...change.seenAgain.map((x) => ({ said: x.said, kind: 'seen' as const, count: x.count })),
+          ...change.fixed.map((x) => ({ said: x.said, kind: 'fixed' as const, count: 0 })),
+        ];
+        set({ phrasings: next, sessionPhrasingChanges });
+        return change;
+      },
 
       completeRep: (input) => {
         const { score, reflexMs, fillerCount } = input;
@@ -383,6 +423,7 @@ export const useAppStore = create<AppState>()(
           audioUri: input.audioUri ?? null,
           naturalness: input.naturalness ?? null,
           naturalnessIssueCount: input.naturalnessIssueCount ?? 0,
+          usedHint: input.usedHint ?? false,
         };
 
         // Per-language slice for the active language.
@@ -528,6 +569,7 @@ export const useAppStore = create<AppState>()(
         ttsEnabled: s.ttsEnabled,
         dailyReminderTime: s.dailyReminderTime,
         themePreference: s.themePreference,
+        handsFreeModeEnabled: s.handsFreeModeEnabled,
         streak: s.streak,
         activeDays: s.activeDays,
         xp: s.xp,
@@ -537,6 +579,7 @@ export const useAppStore = create<AppState>()(
         totalReps: s.totalReps,
         lastRecapSeenDays: s.lastRecapSeenDays,
         byLang: s.byLang,
+        phrasings: s.phrasings,
         lastTipShownReps: s.lastTipShownReps,
       }),
     }

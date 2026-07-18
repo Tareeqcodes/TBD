@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button } from '../../components';
+import { Screen, AppText, Button, Stepper } from '../../components';
 import { colors, radius, spacing, useThemedStyles } from '../../theme';
 import { useAppStore, type Focus } from '../../store/useAppStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
@@ -28,6 +28,7 @@ export function FocusScreen({ navigation }: Props) {
 
   return (
     <Screen>
+      <Stepper step={6} total={7} style={styles.stepper} />
       <AppText variant="title">What's your focus?</AppText>
       <AppText variant="body" color={colors.textMuted} style={styles.sub}>
         We'll choose scenarios to match. Change it anytime.
@@ -60,13 +61,14 @@ export function FocusScreen({ navigation }: Props) {
       </View>
 
       <View style={styles.footer}>
-        <Button label="✓  Start practicing" onPress={proceed} disabled={!selected} />
+        <Button label="Start practicing" icon="check" onPress={proceed} disabled={!selected} />
       </View>
     </Screen>
   );
 }
 
 const makeStyles = () => StyleSheet.create({
+  stepper: { marginBottom: spacing.md },
   sub: {
     marginTop: spacing.xs,
     marginBottom: spacing.lg,

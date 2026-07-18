@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, spacing, typography, useThemedStyles } from '../../theme';
@@ -8,33 +8,37 @@ import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LiveConversationPrep'>;
 
-const SCENARIOS = [
-  'Job interview',
-  'Small talk at a party',
-  'Disagreeing with a boss',
-  'Meeting new people',
-  'Networking event',
-];
-
 let styles: ReturnType<typeof makeStyles>;
 
-export function LiveConversationPrepScreen({ navigation }: Props) {
+// Focused prep detail. Reached from the Practice library with a preset scenario
+// (auto-builds its cheat sheet), or with no scenario for the "Custom situation"
+// path (a single text field). The scenario picker lives in the library now, so
+// there's no second menu here.
+export function LiveConversationPrepScreen({ route, navigation }: Props) {
   styles = useThemedStyles(makeStyles);
-  const [selected, setSelected] = useState<string | null>(null);
+  const presetScenario = route.params?.scenario ?? null;
   const [custom, setCustom] = useState('');
   const [loading, setLoading] = useState(false);
   const [sheet, setSheet] = useState<Cheatsheet | null>(null);
 
-  const scenario = (custom.trim() || selected || '').trim();
+  const scenario = (presetScenario ?? custom).trim();
 
-  const build = async () => {
-    if (!scenario) return;
+  const build = async (target: string) => {
+    const seed = target.trim();
+    if (!seed) return;
     setLoading(true);
     setSheet(null);
-    const result = await fetchCheatsheet(scenario);
+    const result = await fetchCheatsheet(seed);
     setSheet(result);
     setLoading(false);
   };
+
+  // Preset scenario deep-linked from the library → build its cheat sheet right
+  // away. Re-runs if the scenario param changes (a different card was tapped).
+  useEffect(() => {
+    if (presetScenario) build(presetScenario);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetScenario]);
 
   const rehearse = () => {
     if (!sheet) return;
@@ -48,55 +52,48 @@ export function LiveConversationPrepScreen({ navigation }: Props) {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Live Conversation Prep</AppText>
-      <AppText variant="body" color={colors.textMuted} style={styles.intro}>
-        Pick what you're walking into and get a natural cheat sheet — then rehearse it out loud.
-      </AppText>
+      <AppText variant="title">Conversation Prep</AppText>
 
-      <View style={styles.list}>
-        {SCENARIOS.map((s) => {
-          const active = selected === s && !custom.trim();
-          return (
-            <Pressable
-              key={s}
-              onPress={() => {
-                setSelected(s);
-                setCustom('');
-              }}
-              style={[styles.chip, active && styles.chipActive]}
-            >
-              <AppText variant="label" color={active ? colors.onAccent : colors.text}>
-                {s}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
+      {presetScenario ? (
+        <View style={styles.scenarioHead}>
+          <Tag label="PREPPING FOR" color={colors.text} />
+          <AppText variant="heading" style={styles.scenarioName}>
+            {presetScenario}
+          </AppText>
+        </View>
+      ) : (
+        <>
+          <AppText variant="body" color={colors.textMuted} style={styles.intro}>
+            Describe what you're walking into and get a natural cheat sheet — then rehearse it
+            out loud.
+          </AppText>
+          <TextInput
+            value={custom}
+            onChangeText={setCustom}
+            placeholder="e.g. Meeting my partner's parents"
+            placeholderTextColor={colors.textFaint}
+            style={styles.input}
+          />
+          <Button
+            label={loading ? 'Building…' : 'Build my cheat sheet'}
+            icon={loading ? undefined : 'zap'}
+            loading={loading}
+            onPress={() => build(scenario)}
+            disabled={!scenario}
+            style={styles.buildBtn}
+          />
+        </>
+      )}
 
-      <TextInput
-        value={custom}
-        onChangeText={(t) => {
-          setCustom(t);
-          if (t.trim()) setSelected(null);
-        }}
-        placeholder="…or describe your own situation"
-        placeholderTextColor={colors.textFaint}
-        style={styles.input}
-      />
-
-      <Button
-        label={loading ? 'Building…' : '✨  Build my cheat sheet'}
-        onPress={build}
-        disabled={!scenario || loading}
-        style={styles.buildBtn}
-      />
-      <Button
-        label="🎙  Rehearse with a live coach"
-        variant="secondary"
-        onPress={() => scenario && navigation.navigate('Rehearsal', { scenario })}
-        disabled={!scenario}
-        style={styles.coachBtn}
-      />
+      {scenario ? (
+        <Button
+          label="Rehearse with a live coach"
+          icon="mic"
+          variant="secondary"
+          onPress={() => navigation.navigate('Rehearsal', { scenario })}
+          style={styles.coachBtn}
+        />
+      ) : null}
 
       {loading ? (
         <View style={styles.loading}>
@@ -109,7 +106,7 @@ export function LiveConversationPrepScreen({ navigation }: Props) {
           <Section title="CONVERSATION STARTERS" items={sheet.starters} />
           <Section title="FOLLOW-UP QUESTIONS" items={sheet.followups} />
           <Section title="HANDY PHRASES" items={sheet.phrases} />
-          <Button label="🎤  Rehearse these out loud" onPress={rehearse} style={styles.rehearseBtn} />
+          <Button label="Rehearse these out loud" icon="mic" onPress={rehearse} style={styles.rehearseBtn} />
           <AppText variant="caption" color={colors.textFaint} center style={styles.rehearseNote}>
             Practice saying them and get naturalness feedback.
           </AppText>
@@ -133,51 +130,41 @@ function Section({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-const makeStyles = () => StyleSheet.create({
-  intro: { marginTop: spacing.xs },
-  list: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: spacing.lg,
-  },
-  chip: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  chipActive: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  input: {
-    ...typography.body,
-    color: colors.text,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    marginTop: spacing.md,
-  },
-  buildBtn: { marginTop: spacing.md },
-  coachBtn: { marginTop: spacing.sm },
-  loading: { marginTop: spacing.lg, alignItems: 'center' },
-  section: {
-    marginTop: spacing.lg,
-    gap: spacing.sm,
-  },
-  item: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-  },
-  rehearseBtn: { marginTop: spacing.xl },
-  rehearseNote: { marginTop: spacing.sm },
-});
+const makeStyles = () =>
+  StyleSheet.create({
+    intro: { marginTop: spacing.xs },
+    scenarioHead: {
+      marginTop: spacing.md,
+      gap: spacing.sm,
+    },
+    scenarioName: {
+      marginTop: spacing.xs,
+    },
+    input: {
+      ...typography.body,
+      color: colors.text,
+      backgroundColor: colors.surface,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+      marginTop: spacing.md,
+    },
+    buildBtn: { marginTop: spacing.md },
+    coachBtn: { marginTop: spacing.md },
+    loading: { marginTop: spacing.lg, alignItems: 'center' },
+    section: {
+      marginTop: spacing.lg,
+      gap: spacing.sm,
+    },
+    item: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      padding: spacing.md,
+    },
+    rehearseBtn: { marginTop: spacing.xl },
+    rehearseNote: { marginTop: spacing.sm },
+  });

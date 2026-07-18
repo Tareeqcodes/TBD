@@ -9,6 +9,7 @@ export { TrackSelectionScreen } from './onboarding/TrackSelectionScreen';
 
 // Main tabs
 export { HomeScreen } from './main/HomeScreen';
+export { PracticeLibraryScreen } from './main/PracticeLibraryScreen';
 export { ProgressScreen } from './main/ProgressScreen';
 export { SettingsScreen } from './main/SettingsScreen';
 

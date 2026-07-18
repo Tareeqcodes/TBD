@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button } from '../components';
+import { Screen, AppText, Button, useToast } from '../components';
 import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { useAppStore } from '../store/useAppStore';
 import {
@@ -33,6 +33,7 @@ export function PaywallScreen({ route, navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const required = route.params?.required === true;
   const setSubscribed = useAppStore((s) => s.setSubscribed);
+  const showToast = useToast();
 
   const [plans, setPlans] = useState<PlanOption[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,7 +56,7 @@ export function PaywallScreen({ route, navigation }: Props) {
     if (ok) {
       if (!required) navigation.goBack();
     } else {
-      Alert.alert('Nothing to restore', 'We couldn’t find an active subscription on this account.');
+      showToast('No active subscription found to restore.');
     }
   };
 
@@ -69,7 +70,7 @@ export function PaywallScreen({ route, navigation }: Props) {
   const onPlan = (plan?: PlanOption) => {
     if (plan?.pkg) return onBuy(plan.pkg);
     if (!purchasesSupported) return devContinue(); // Expo Go only
-    Alert.alert('Plans unavailable', 'Couldn’t load subscription options. Check your connection and try again.');
+    showToast('Couldn’t load plans — check your connection and try again.');
   };
 
   const annual = plans?.find((p) => p.period === 'annual');

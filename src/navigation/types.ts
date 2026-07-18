@@ -19,9 +19,10 @@ export type OnboardingStackParamList = {
   TrackSelection: undefined;
 };
 
-// Bottom tabs — the three persistent destinations.
+// Bottom tabs — the persistent destinations.
 export type MainTabParamList = {
   Home: undefined;
+  Practice: undefined;
   Progress: undefined;
   Settings: undefined;
 };
@@ -65,14 +66,17 @@ export type RootStackParamList = {
     ritual?: boolean;
     // explicit prompt list (rehearse / evening review) — propagated to next prompt
     customPrompts?: string[];
+    // Feature 1 — the Stuck Helper hint fired during this rep (user froze).
+    usedHint?: boolean;
   };
   SessionSummary: {
     mode: DrillMode;
     repsCompleted: number;
   };
 
-  // Daily-ritual cards that are stubbed/locked in v1.
-  LiveConversationPrep: undefined;
+  // Daily-ritual cards that are stubbed/locked in v1. `scenario` deep-links
+  // from the Practice library straight to building that cheat sheet.
+  LiveConversationPrep: { scenario?: string } | undefined;
   EveningReview: undefined;
   Rehearsal: { scenario: string };
 
