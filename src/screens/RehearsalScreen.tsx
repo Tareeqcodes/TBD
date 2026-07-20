@@ -9,7 +9,7 @@ import {
 } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { Screen, AppText, Button, Tag, Icon } from '../components';
-import { colors, radius, spacing, useThemedStyles } from '../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
 import { naturalnessLabel } from '../lib/metrics';
 import { useAppStore } from '../store/useAppStore';
 import { speechTag } from '../constants/languages';
@@ -37,7 +37,7 @@ interface Msg {
 type Phase = 'opening' | 'idle' | 'recording' | 'thinking' | 'done';
 
 const toneColor = (tone: 'success' | 'warning' | 'danger') =>
-  tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.record;
+  tone === 'success' ? colors.text : tone === 'warning' ? colors.text : colors.text;
 
 // Rebuilt per theme by the root screen; child components read the current value.
 let styles: ReturnType<typeof makeStyles>;
@@ -240,7 +240,7 @@ function Bubble({ msg }: { msg: Msg }) {
           {msg.text}
         </AppText>
         {msg.better ? (
-          <AppText variant="body" color={colors.success} style={styles.coachBetter}>
+          <AppText variant="body" color={colors.text} style={styles.coachBetter}>
             Try: "{msg.better}"
           </AppText>
         ) : null}
@@ -279,9 +279,9 @@ function DebriefCard({ debrief }: { debrief: Debrief }) {
           {debrief.moments.map((m, i) => (
             <View key={i} style={styles.moment}>
               <AppText variant="body">
-                <AppText variant="body" color={colors.record}>"{m.said}"</AppText>
+                <AppText variant="body" color={colors.textFaint} style={styles.coachSaid}>"{m.said}"</AppText>
                 {'  →  '}
-                <AppText variant="body" color={colors.success}>"{m.better}"</AppText>
+                <AppText variant="body" color={colors.text}>"{m.better}"</AppText>
               </AppText>
             </View>
           ))}
@@ -310,8 +310,7 @@ const makeStyles = () => StyleSheet.create({
   partner: {
     alignSelf: 'flex-start',
     backgroundColor: colors.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
   },
   user: {
     alignSelf: 'flex-end',
@@ -328,6 +327,7 @@ const makeStyles = () => StyleSheet.create({
   },
   coachText: { marginTop: spacing.xs },
   coachBetter: { marginTop: spacing.xs },
+  coachSaid: { textDecorationLine: 'line-through' },
   bar: {
     gap: spacing.sm,
     paddingTop: spacing.sm,
@@ -349,9 +349,8 @@ const makeStyles = () => StyleSheet.create({
 
   debrief: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     gap: spacing.sm,
     marginTop: spacing.md,

@@ -29,7 +29,7 @@ export function Button({
   style,
 }: ButtonProps) {
   const styles = useThemedStyles(makeStyles);
-  const { scale, onPressIn, onPressOut } = usePressScale();
+  const { style: pressStyle, onPressIn, onPressOut } = usePressScale();
   const fg = variant === 'primary' ? colors.onAccent : colors.text;
   const blocked = disabled || loading;
   return (
@@ -47,7 +47,7 @@ export function Button({
         variant === 'secondary' && styles.secondary,
         variant === 'ghost' && styles.ghost,
         blocked && styles.disabled,
-        { transform: [{ scale }] },
+        pressStyle,
         style,
       ]}
     >
@@ -87,7 +87,6 @@ const makeStyles = () => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.borderStrong,
-    ...shadows.card,
   },
   ghost: {
     backgroundColor: 'transparent',

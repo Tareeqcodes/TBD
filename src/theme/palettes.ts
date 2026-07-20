@@ -34,18 +34,12 @@ export const lightColors = {
   accentSoft: '#F0EEE9', // neutral tint (decorative surfaces)
   onAccent: '#F9F8F5', // light text/icons on the ink action color
 
-  // AMBER — progress / achievement ONLY.
-  amber: '#F5A623',
-  amberSoft: '#FDF0DA', // amber tint background
-  amberDeep: '#7A4A0F', // text/icons on an amber fill
+  // AMBER — progress / achievement ONLY (warm, considered).
+  amber: '#E8853A',
+  amberSoft: '#FBEBDC', // amber tint background
 
-  // Recording / live pressure + flagged fillers.
+  // RECORD — recording state ONLY (the live red dot). Not for verdicts/errors.
   record: '#D64550',
-
-  success: '#0F7B5A',
-  successSoft: '#E4F2EC',
-  warning: '#B8791B',
-  warningSoft: '#F6EAD3',
 
   // Locked / "coming soon" surfaces.
   locked: '#F0EEE9',
@@ -74,16 +68,10 @@ export const darkColors: Colors = {
   accentSoft: '#2B241D',
   onAccent: '#17130F', // dark text on the light action fill
 
-  amber: '#F7B24A',
+  amber: '#EE9A52',
   amberSoft: '#3A2A12',
-  amberDeep: '#F2D3A0',
 
   record: '#F2707A',
-
-  success: '#34C79B',
-  successSoft: '#16352C',
-  warning: '#E3A748',
-  warningSoft: '#3A2D15',
 
   locked: '#211C17',
   lockedText: '#7E7568',

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag, Icon, type IconName } from '../components';
-import { colors, radius, spacing, useThemedStyles } from '../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
 import { formatReflex } from '../lib/metrics';
 import { computeRecap, RECAP_INTERVAL_DAYS } from '../lib/recap';
 import { ShareCard } from '../components/ShareCard';
@@ -145,9 +145,8 @@ const makeStyles = () => StyleSheet.create({
     width: '48%',
     flexGrow: 1,
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     gap: spacing.sm,
   },

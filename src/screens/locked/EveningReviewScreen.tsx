@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { fetchCurveballs } from '../../services/dailyPrompts';
 import type { RootStackParamList } from '../../navigation/types';
 
@@ -76,9 +76,8 @@ const makeStyles = () => StyleSheet.create({
   },
   example: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     marginTop: spacing.md,
     gap: spacing.xs,

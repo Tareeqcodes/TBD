@@ -12,3 +12,4 @@ export { ProgressBar } from './ProgressBar';
 export { Chip } from './Chip';
 export { Stepper } from './Stepper';
 export { ToastProvider, useToast } from './Toast';
+export { MilestoneModal } from './MilestoneModal';

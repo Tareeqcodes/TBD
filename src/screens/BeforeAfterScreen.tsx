@@ -7,7 +7,7 @@ import {
   useAudioPlayerStatus,
 } from 'expo-audio';
 import { Screen, AppText, Button, StatTile, SectionHeader } from '../components';
-import { colors, radius, spacing, useThemedStyles } from '../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
 import { formatReflex } from '../lib/metrics';
 import { detectPatterns } from '../lib/coaching';
 import { CATEGORY_LABELS, type PromptCategory } from '../constants/prompts';
@@ -111,12 +111,13 @@ export function BeforeAfterScreen(_props: Props) {
 
       {/* Summary tiles */}
       <View style={styles.statsRow}>
-        <StatTile label="Reps" value={`${totalReps}`} />
+        <StatTile label="Reps" value={`${totalReps}`} mono />
         <StatTile
           label="Best fluency"
           value={lang.bestFluencyScore != null ? `${lang.bestFluencyScore}` : '—'}
+          mono
         />
-        <StatTile label="Best reflex" value={formatReflex(lang.bestReflexMs)} />
+        <StatTile label="Best reflex" value={formatReflex(lang.bestReflexMs)} mono />
       </View>
 
       {/* Coaching — what to work on next */}
@@ -232,9 +233,9 @@ function TrendCard({
   const rel = ((betterWhen === 'higher' ? late - early : early - late)) / range;
   const trend =
     rel > 0.05
-      ? { text: '▲ improving', color: colors.accent }
+      ? { text: '▲ improving', color: colors.amber }
       : rel < -0.05
-        ? { text: '▼ slipping', color: colors.warning }
+        ? { text: '▼ slipping', color: colors.textMuted }
         : { text: '— steady', color: colors.textMuted };
 
   return (
@@ -247,7 +248,7 @@ function TrendCard({
                 styles.bar,
                 {
                   height: `${toHeight(v) * 100}%`,
-                  backgroundColor: i === recent.length - 1 ? colors.accent : colors.textFaint,
+                  backgroundColor: i === recent.length - 1 ? colors.amber : colors.textFaint,
                 },
               ]}
             />
@@ -272,9 +273,9 @@ function NaturalnessMix({
   mix: { natural: number; a_little_off: number; unnatural: number; total: number };
 }) {
   const segments = [
-    { key: 'natural', count: mix.natural, color: colors.success, label: 'natural' },
-    { key: 'a_little_off', count: mix.a_little_off, color: colors.warning, label: 'a little off' },
-    { key: 'unnatural', count: mix.unnatural, color: colors.record, label: 'off' },
+    { key: 'natural', count: mix.natural, color: colors.text, label: 'natural' },
+    { key: 'a_little_off', count: mix.a_little_off, color: colors.textMuted, label: 'a little off' },
+    { key: 'unnatural', count: mix.unnatural, color: colors.textFaint, label: 'off' },
   ];
   return (
     <View style={styles.card}>
@@ -318,7 +319,7 @@ function ClipCard({ title, rep, accent }: { title: string; rep: RepLogEntry; acc
         <AppText variant="caption" color={colors.textMuted}>
           {title} · {shortDate(rep.createdAt)}
         </AppText>
-        <AppText variant="title" color={accent ? colors.success : colors.text}>
+        <AppText variant="title" color={accent ? colors.amber : colors.text} mono>
           {rep.score ?? '—'}
         </AppText>
       </View>
@@ -346,17 +347,15 @@ const makeStyles = () => StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     gap: spacing.md,
   },
   coachCard: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     paddingHorizontal: spacing.lg,
   },
   coachItem: {
@@ -418,15 +417,14 @@ const makeStyles = () => StyleSheet.create({
   },
   clip: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     marginTop: spacing.md,
     gap: spacing.sm,
   },
   clipAccent: {
-    borderColor: colors.success,
+    borderColor: colors.amber,
   },
   clipHead: {
     flexDirection: 'row',

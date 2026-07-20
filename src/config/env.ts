@@ -12,6 +12,8 @@ export const appwriteConfig = {
   projectId: extra.appwriteProjectId ?? '',
   audioBucketId: extra.appwriteAudioBucketId ?? '',
   analyzeFunctionId: extra.appwriteAnalyzeFunctionId ?? '',
+  // Premium TTS (ElevenLabs) proxy + cache. Optional — falls back to device TTS.
+  ttsFunctionId: extra.appwriteTtsFunctionId ?? '',
   // Cloud progress backup (optional — local persistence works without it).
   progressDatabaseId: extra.appwriteProgressDatabaseId ?? '',
   progressCollectionId: extra.appwriteProgressCollectionId ?? '',
@@ -25,6 +27,10 @@ export const appwriteConfig = {
 /** True once the placeholders in app.json have been filled with real IDs. */
 export const isAppwriteConfigured =
   filled(appwriteConfig.projectId) && filled(appwriteConfig.analyzeFunctionId);
+
+/** True once the premium-voice (/tts) function is wired up. */
+export const isTtsConfigured =
+  filled(appwriteConfig.projectId) && filled(appwriteConfig.ttsFunctionId);
 
 /** True once the cloud progress collection IDs are filled in. */
 export const isProgressSyncConfigured =

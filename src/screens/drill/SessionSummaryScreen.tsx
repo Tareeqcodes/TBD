@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { Screen, AppText, Button, Tag, MilestoneModal } from '../../components';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { formatReflex, naturalnessLabel, worstNaturalness } from '../../lib/metrics';
 import { levelFromXp } from '../../lib/gamification';
 import { badgeById } from '../../lib/badges';
@@ -17,8 +17,8 @@ import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SessionSummary'>;
 
-const toneColor = (tone: 'success' | 'warning' | 'danger') =>
-  tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.record;
+// Verdict color is ink for every state — the words carry the meaning.
+const toneColor = (_tone: 'success' | 'warning' | 'danger') => colors.text;
 
 let styles: ReturnType<typeof makeStyles>;
 
@@ -47,10 +47,11 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
 
   // Apply the daily streak + session badges exactly once.
   const [outcome, setOutcome] = useState<SessionOutcome | null>(null);
+  const [milestoneDismissed, setMilestoneDismissed] = useState(false);
   useEffect(() => {
     const o = useAppStore.getState().registerSessionCompleted();
     setOutcome(o);
-    if (o.isStreakBest || o.newBadges.length > 0) haptics.success();
+    if (o.milestone || o.isStreakBest || o.newBadges.length > 0) haptics.success();
     logEvent('session_completed', {
       reps: repsCompleted,
       avgScore: stats.avgScore,
@@ -103,7 +104,10 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
           Session done
         </AppText>
         <AppText variant="body" color={colors.textMuted} center>
-          {`${repsCompleted} ${repsCompleted === 1 ? 'rep' : 'reps'} · +${outcome?.sessionXp ?? 0} XP`}
+          <AppText variant="body" color={colors.textMuted} mono>{repsCompleted}</AppText>
+          {` ${repsCompleted === 1 ? 'rep' : 'reps'} · +`}
+          <AppText variant="body" color={colors.textMuted} mono>{outcome?.sessionXp ?? 0}</AppText>
+          {' XP'}
         </AppText>
         {phrasingSummary ? (
           <AppText variant="caption" color={colors.textMuted} center style={styles.phrasingSummary}>
@@ -124,8 +128,9 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
           <Tag label="🔧 TO FIX" color={colors.text} />
           <AppText
             variant="display"
-            color={stats.issues > 0 ? colors.warning : colors.success}
+            color={stats.issues > 0 ? colors.text : colors.text}
             style={styles.tileValue}
+            mono
           >
             {stats.hasNat ? stats.issues : '—'}
           </AppText>
@@ -138,15 +143,17 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
       {/* Demoted speed/habit metrics */}
       <View style={styles.secondaryRow}>
         <AppText variant="caption" color={colors.textMuted}>
-          ⚡ Fastest {formatReflex(stats.bestReflex)}
+          Fastest{' '}
+          <AppText variant="caption" color={colors.textMuted} mono>{formatReflex(stats.bestReflex)}</AppText>
         </AppText>
         <AppText variant="caption" color={colors.textMuted}>
-          🎯 Avg fluency {stats.avgScore ?? '—'}
+          Avg fluency{' '}
+          <AppText variant="caption" color={colors.textMuted} mono>{stats.avgScore ?? '—'}</AppText>
         </AppText>
       </View>
 
       <View style={styles.streakBanner}>
-        <AppText variant="heading" color={colors.accent}>
+        <AppText variant="heading" color={colors.amber} mono>
           🔥 {streak.current} day{streak.current === 1 ? '' : 's'}
         </AppText>
         <AppText variant="caption" color={colors.textMuted}>
@@ -192,6 +199,11 @@ export function SessionSummaryScreen({ route, navigation }: Props) {
           caption={share.caption}
         />
       </View>
+
+      <MilestoneModal
+        milestone={milestoneDismissed ? null : outcome?.milestone ?? null}
+        onDismiss={() => setMilestoneDismissed(true)}
+      />
     </Screen>
   );
 }
@@ -213,9 +225,8 @@ const makeStyles = () => StyleSheet.create({
   tile: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     gap: spacing.sm,
   },
@@ -244,8 +255,8 @@ const makeStyles = () => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: colors.successSoft,
-    borderRadius: radius.md,
+    backgroundColor: colors.amberSoft,
+    borderRadius: radius.card,
     padding: spacing.md,
   },
   badgeText: {

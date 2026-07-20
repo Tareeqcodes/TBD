@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, useToast } from '../components';
-import { colors, radius, spacing, useThemedStyles } from '../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
 import { useAppStore } from '../store/useAppStore';
 import {
   getPlans,
@@ -87,7 +87,7 @@ export function PaywallScreen({ route, navigation }: Props) {
         <View style={styles.benefits}>
           {BENEFITS.map((b) => (
             <View key={b} style={styles.benefitRow}>
-              <AppText variant="body" color={colors.success}>
+              <AppText variant="body" color={colors.text}>
                 ✓
               </AppText>
               <AppText variant="body" style={styles.benefitText}>
@@ -190,9 +190,8 @@ const makeStyles = () => StyleSheet.create({
   },
   benefits: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     gap: spacing.md,
     marginTop: spacing.sm,

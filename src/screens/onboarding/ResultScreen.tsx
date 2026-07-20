@@ -124,7 +124,7 @@ function ResultBody({
   if (analysis.status === 'no_speech') {
     return (
       <Notice
-        tone={colors.warning}
+        tone={colors.text}
         title="Didn't catch that"
         body="We couldn't hear speech that time — give it another go."
       />
@@ -133,7 +133,7 @@ function ResultBody({
   if (analysis.status === 'error' || analysis.status === 'rep_limit') {
     return (
       <Notice
-        tone={colors.warning}
+        tone={colors.text}
         title="Couldn't score this one"
         body="Your rep is saved and you can keep going — scoring will be ready inside the app."
       />
@@ -196,16 +196,16 @@ function messageOutcome(feedback: RepFeedback | null) {
       icon: '✓',
       title: 'You got the message across',
       sub: 'You stayed on topic and finished your thought — exactly the goal.',
-      color: colors.success,
-      bg: colors.successSoft,
+      color: colors.text,
+      bg: colors.surfaceAlt,
     };
   }
   return {
     icon: '◐',
     title: 'Almost there',
     sub: 'You spoke, but the thought trailed off. Finishing it cleanly is the next win.',
-    color: colors.warning,
-    bg: colors.warningSoft,
+    color: colors.text,
+    bg: colors.surfaceAlt,
   };
 }
 
@@ -213,21 +213,21 @@ function naturalnessTile(feedback: RepFeedback | null) {
   // Use the real naturalness rating; fall back to hesitation only if the
   // (pre-redeploy) function didn't return it.
   const r = feedback?.naturalness_rating;
-  if (r === 'natural') return { value: 'Good', color: colors.success };
-  if (r === 'a_little_off') return { value: 'Okay', color: colors.warning };
-  if (r === 'unnatural') return { value: 'Choppy', color: colors.record };
+  if (r === 'natural') return { value: 'Good', color: colors.text };
+  if (r === 'a_little_off') return { value: 'Okay', color: colors.text };
+  if (r === 'unnatural') return { value: 'Choppy', color: colors.text };
   const h = feedback?.hesitation_estimate;
-  if (h === 'low') return { value: 'Good', color: colors.success };
-  if (h === 'medium') return { value: 'Okay', color: colors.warning };
-  if (h === 'high') return { value: 'Choppy', color: colors.record };
+  if (h === 'low') return { value: 'Good', color: colors.text };
+  if (h === 'medium') return { value: 'Okay', color: colors.text };
+  if (h === 'high') return { value: 'Choppy', color: colors.text };
   return { value: '—', color: colors.textFaint };
 }
 
 function paceTile(wpm: number | null) {
   if (wpm == null) return { value: '—', color: colors.textFaint };
-  if (wpm < 110) return { value: 'A few pauses', color: colors.warning };
-  if (wpm > 170) return { value: 'A bit fast', color: colors.warning };
-  return { value: 'Natural', color: colors.success };
+  if (wpm < 110) return { value: 'A few pauses', color: colors.text };
+  if (wpm > 170) return { value: 'A bit fast', color: colors.text };
+  return { value: 'Natural', color: colors.text };
 }
 
 function Notice({ tone, title, body }: { tone: string; title: string; body: string }) {

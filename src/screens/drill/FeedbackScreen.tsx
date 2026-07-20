@@ -10,6 +10,7 @@ import {
 import { Screen, AppText, Button, Tag, Icon, type IconName } from '../../components';
 import { colors, fonts, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
 import { speechTag } from '../../constants/languages';
+import { speak, stopSpeech } from '../../services/speech';
 import { useAppStore, type RepOutcome } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import { persistRecording } from '../../services/audioRetention';
@@ -24,8 +25,6 @@ import {
   formatReflex,
   scoreTier,
 } from '../../lib/metrics';
-import { COMBO } from '../../lib/gamification';
-import { badgeById } from '../../lib/badges';
 import { normalizePhrase } from '../../lib/phrasingMemory';
 import { ShareCard } from '../../components/ShareCard';
 import { shareCard, shareChallenge } from '../../lib/share';
@@ -35,17 +34,12 @@ import type { DrillMode, Language } from '../../store/useAppStore';
 import type { RepAnalysis, RepFeedback } from '../../types/feedback';
 import type { RootStackParamList } from '../../navigation/types';
 
-const BEST_LABEL: Record<string, string> = {
-  reflex: '⚡ New personal best reflex!',
-  fluency: '🎯 New best Fluency Score!',
-  combo: '🔥 Longest combo yet!',
-};
 
 // Naturalness rating → headline tier (mirrors onboarding's Result screen).
 function naturalnessHero(rating: RepFeedback['naturalness_rating']): { label: string; color: string } {
-  if (rating === 'natural') return { label: 'Sounded natural ✓', color: colors.success };
-  if (rating === 'a_little_off') return { label: 'A little off', color: colors.warning };
-  return { label: 'Could sound more natural', color: colors.record };
+  if (rating === 'natural') return { label: 'Sounded natural', color: colors.text };
+  if (rating === 'a_little_off') return { label: 'A little off', color: colors.text };
+  return { label: 'Could sound more natural', color: colors.text };
 }
 
 const ISSUE_LABEL: Record<string, string> = {
@@ -313,6 +307,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
           reflexMs={reflexMs}
           durationMs={durationMs}
           usedHint={usedHint}
+          ritual={ritual}
           isSubscribed={isSubscribed}
           onUpgrade={() => navigation.navigate('Paywall')}
         />
@@ -338,6 +333,7 @@ function ResultBody({
   reflexMs,
   durationMs,
   usedHint,
+  ritual,
   isSubscribed,
   onUpgrade,
 }: {
@@ -350,13 +346,14 @@ function ResultBody({
   reflexMs: number | null;
   durationMs: number;
   usedHint?: boolean;
+  ritual?: boolean;
   isSubscribed: boolean;
   onUpgrade: () => void;
 }) {
   if (result.status === 'no_speech') {
     return (
       <Notice
-        tone={colors.warning}
+        tone={colors.text}
         title="Didn't catch that"
         body="We couldn't hear speech in that one — give it another go. It won't count against your streak."
       />
@@ -376,11 +373,11 @@ function ResultBody({
   }
   if (result.status === 'error') {
     if (result.message === 'no_audio') {
-      return <Notice tone={colors.warning} title="Analysis unavailable" body="No recording to analyze." />;
+      return <Notice tone={colors.text} title="Analysis unavailable" body="No recording to analyze." />;
     }
     return (
       <Notice
-        tone={colors.warning}
+        tone={colors.text}
         title="Analysis unavailable"
         body={`Your playback is above. Error:\n\n${result.message}`}
       />
@@ -399,6 +396,7 @@ function ResultBody({
       reflexMs={reflexMs}
       durationMs={durationMs}
       usedHint={usedHint}
+      ritual={ritual}
       isSubscribed={isSubscribed}
       onUpgrade={onUpgrade}
     />
@@ -416,6 +414,7 @@ function Scorecard({
   reflexMs,
   durationMs,
   usedHint,
+  ritual,
   isSubscribed,
   onUpgrade,
 }: {
@@ -429,6 +428,7 @@ function Scorecard({
   reflexMs: number | null;
   durationMs: number;
   usedHint?: boolean;
+  ritual?: boolean;
   isSubscribed: boolean;
   onUpgrade: () => void;
 }) {
@@ -468,6 +468,7 @@ function Scorecard({
         naturalness: feedback?.naturalness_rating ?? null,
         naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
         usedHint: usedHint ?? false,
+        ritual: ritual ?? false,
         mode,
         category,
         promptText,
@@ -532,13 +533,13 @@ function Scorecard({
           {(() => {
             const n = feedback.naturalness_issues?.length ?? 0;
             return (
-              <View style={[styles.fixChip, { backgroundColor: n > 0 ? colors.warningSoft : colors.successSoft }]}>
+              <View style={[styles.fixChip, { backgroundColor: n > 0 ? colors.surfaceAlt : colors.amberSoft }]}>
                 <Icon
                   name={n > 0 ? 'tool' : 'check'}
                   size={13}
-                  color={n > 0 ? colors.warning : colors.success}
+                  color={n > 0 ? colors.textMuted : colors.amber}
                 />
-                <AppText variant="label" color={n > 0 ? colors.warning : colors.success}>
+                <AppText variant="label" color={n > 0 ? colors.textMuted : colors.amber}>
                   {n > 0 ? `${n} phrasing${n === 1 ? '' : 's'} to fix` : 'All natural'}
                 </AppText>
               </View>
@@ -608,9 +609,6 @@ function Scorecard({
         </View>
       )}
 
-      {/* Game layer — personal-best / combo / badge celebrations */}
-      {outcome ? <CelebrationStack outcome={outcome} /> : null}
-
       {/* Reflex — the one headline metric, as a single mono line, no card */}
       <AppText variant="label" color={colors.textMuted} mono style={styles.reflexLine}>
         Reflex {formatReflex(reflexMs)}
@@ -634,7 +632,10 @@ function Scorecard({
           <View style={styles.statsCard}>
             <View style={styles.statsTop}>
               <AppText variant="label" color={colors.textMuted}>
-                Fluency {metrics.score ?? '—'}
+                Fluency{' '}
+                <AppText variant="label" color={colors.textMuted} mono>
+                  {metrics.score ?? '—'}
+                </AppText>
               </AppText>
               {outcome ? <RewardPill label={`+${outcome.xpGained} XP`} /> : null}
             </View>
@@ -645,7 +646,7 @@ function Scorecard({
                 value={metrics.wpm != null ? `${metrics.wpm}` : '—'}
                 sub="wpm"
                 score={metrics.dials.flow}
-                color={colors.accent}
+                mono
               />
               <Dial
                 icon="target"
@@ -653,7 +654,6 @@ function Scorecard({
                 value={feedback ? feedback.hesitation_estimate : '—'}
                 sub={feedback ? `${feedback.filler_word_count} fillers` : 'pending'}
                 score={metrics.dials.smoothness}
-                color={colors.warning}
               />
             </View>
           </View>
@@ -661,7 +661,7 @@ function Scorecard({
           {/* Micro-coaching tip — rare */}
           {coachTip ? (
             <View style={styles.coachCard}>
-              <AppText variant="label" color={colors.accent}>
+              <AppText variant="label" color={colors.text}>
                 💡 Coach
               </AppText>
               <AppText variant="body" style={styles.coachText}>
@@ -735,9 +735,7 @@ function Scorecard({
   );
 }
 
-// --- Gamification celebration UI ---------------------------------------
-
-type Tone = 'accent' | 'success' | 'muted';
+// --- Reward pill (the one small XP acknowledgment, behind Show details) ------
 
 function useEntrance() {
   const v = useRef(new Animated.Value(0)).current;
@@ -754,48 +752,10 @@ function RewardPill({ label }: { label: string }) {
   const anim = useEntrance();
   return (
     <Animated.View style={[styles.rewardPill, anim]}>
-      <AppText variant="label" color={colors.accent}>
+      <AppText variant="label" color={colors.accent} mono>
         {label}
       </AppText>
     </Animated.View>
-  );
-}
-
-function CelebrationBanner({ text, tone }: { text: string; tone: Tone }) {
-  const anim = useEntrance();
-  const bg = tone === 'success' ? colors.successSoft : tone === 'muted' ? colors.surfaceAlt : colors.accentSoft;
-  const fg = tone === 'success' ? colors.success : tone === 'muted' ? colors.textMuted : colors.accent;
-  return (
-    <Animated.View style={[styles.celebrationBanner, { backgroundColor: bg }, anim]}>
-      <AppText variant="label" color={fg}>
-        {text}
-      </AppText>
-    </Animated.View>
-  );
-}
-
-function CelebrationStack({ outcome }: { outcome: RepOutcome }) {
-  const items: { key: string; text: string; tone: Tone }[] = [];
-  if (outcome.combo >= COMBO.threshold) {
-    items.push({ key: 'combo', text: `🔥 ${outcome.combo} clean in a row!`, tone: 'accent' });
-  } else if (outcome.comboBroken) {
-    items.push({ key: 'combo-broken', text: 'Combo broken — no worries, next one 👇', tone: 'muted' });
-  }
-  outcome.newBests.forEach((b) =>
-    items.push({ key: `best-${b}`, text: BEST_LABEL[b], tone: 'accent' })
-  );
-  outcome.newBadges.forEach((id) => {
-    const def = badgeById(id);
-    if (def) items.push({ key: `badge-${id}`, text: `${def.emoji} Badge earned — ${def.title}`, tone: 'success' });
-  });
-
-  if (items.length === 0) return null;
-  return (
-    <View style={styles.celebration}>
-      {items.map((it) => (
-        <CelebrationBanner key={it.key} text={it.text} tone={it.tone} />
-      ))}
-    </View>
   );
 }
 
@@ -805,24 +765,24 @@ function Dial({
   value,
   sub,
   score,
-  color,
+  mono,
 }: {
   icon: IconName;
   label: string;
   value: string;
   sub: string;
   score: number | null;
-  color: string;
+  mono?: boolean;
 }) {
   return (
     <View style={styles.dial}>
       <View style={styles.dialLabelRow}>
-        <Icon name={icon} size={13} color={color} />
+        <Icon name={icon} size={13} color={colors.textFaint} />
         <AppText variant="caption" color={colors.textMuted}>
           {label}
         </AppText>
       </View>
-      <AppText variant="title" style={styles.dialValue}>
+      <AppText variant="title" mono={mono} style={styles.dialValue}>
         {value}
       </AppText>
       <AppText variant="caption" color={colors.textFaint}>
@@ -830,7 +790,7 @@ function Dial({
       </AppText>
       <View style={styles.dialTrack}>
         <View
-          style={[styles.dialFill, { width: `${score ?? 0}%`, backgroundColor: color }]}
+          style={[styles.dialFill, { width: `${score ?? 0}%`, backgroundColor: colors.text }]}
         />
       </View>
     </View>
@@ -884,26 +844,17 @@ function HighlightedTranscript({
 function HearItButton({ text, language }: { text: string; language: Language }) {
   const [speaking, setSpeaking] = useState(false);
 
-  useEffect(() => () => { Speech.stop(); }, []);
+  useEffect(() => () => { stopSpeech(); }, []);
 
   const toggle = () => {
     if (speaking) {
-      Speech.stop();
+      stopSpeech();
       setSpeaking(false);
       return;
     }
-    try {
-      setSpeaking(true);
-      Speech.speak(text, {
-        language: speechTag(language),
-        rate: 0.98,
-        onDone: () => setSpeaking(false),
-        onStopped: () => setSpeaking(false),
-        onError: () => setSpeaking(false),
-      });
-    } catch {
-      setSpeaking(false);
-    }
+    // Premium voice (ElevenLabs, cached) when configured; device TTS otherwise.
+    setSpeaking(true);
+    speak(text, { language, onDone: () => setSpeaking(false) });
   };
 
   return (
@@ -943,9 +894,8 @@ const makeStyles = () => StyleSheet.create({
   },
   loadingCard: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.xl,
     marginTop: spacing.md,
     alignItems: 'center',
@@ -955,9 +905,8 @@ const makeStyles = () => StyleSheet.create({
 
   naturalHero: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     marginTop: spacing.md,
     gap: spacing.sm,
@@ -1042,9 +991,8 @@ const makeStyles = () => StyleSheet.create({
   },
   statsCard: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.md,
     marginTop: spacing.md,
     gap: spacing.md,
@@ -1068,21 +1016,10 @@ const makeStyles = () => StyleSheet.create({
     top: -10000,
     left: 0,
   },
-  celebration: {
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  celebrationBanner: {
-    borderRadius: radius.md,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.md,
-    alignItems: 'center',
-  },
   hero: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     marginTop: spacing.md,
   },
@@ -1119,9 +1056,8 @@ const makeStyles = () => StyleSheet.create({
   dial: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.md,
     gap: spacing.xs,
   },
@@ -1161,9 +1097,8 @@ const makeStyles = () => StyleSheet.create({
   note: { marginTop: spacing.md },
   transcriptCard: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...shadows.card,
+    borderRadius: radius.card,
     padding: spacing.lg,
     marginTop: spacing.md,
   },
@@ -1172,13 +1107,12 @@ const makeStyles = () => StyleSheet.create({
     marginTop: spacing.sm,
   },
   filler: {
-    color: colors.record,
-    backgroundColor: 'rgba(219,79,87,0.12)',
+    color: colors.textFaint,
     fontWeight: '700',
   },
   issuePhrase: {
-    color: colors.warning,
-    backgroundColor: colors.warningSoft,
+    color: colors.text,
+    backgroundColor: colors.surfaceAlt,
     fontWeight: '700',
   },
   suggestion: {

@@ -14,14 +14,16 @@ interface CardProps {
   locked?: boolean;
   /** Radio/selection mode: shows a check + accent styling instead of a chevron. */
   selected?: boolean;
+  /** Optional content rendered below the main row (e.g. a progress bar). */
+  footer?: React.ReactNode;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
 /** Ritual/destination card used on the Home dashboard; also a selectable option. */
-export function Card({ title, subtitle, icon, locked, selected, onPress, style }: CardProps) {
+export function Card({ title, subtitle, icon, locked, selected, footer, onPress, style }: CardProps) {
   const styles = useThemedStyles(makeStyles);
-  const { scale, onPressIn, onPressOut } = usePressScale();
+  const { style: pressStyle, onPressIn, onPressOut } = usePressScale();
   // Trailing affordance: lock when locked, a filled check when selectable+selected,
   // an empty ring when selectable+unselected, otherwise a navigation chevron.
   const isSelectable = selected !== undefined;
@@ -39,7 +41,7 @@ export function Card({ title, subtitle, icon, locked, selected, onPress, style }
         styles.card,
         locked && styles.locked,
         selected && styles.selected,
-        { transform: [{ scale }] },
+        pressStyle,
         style,
       ]}
     >
@@ -55,7 +57,7 @@ export function Card({ title, subtitle, icon, locked, selected, onPress, style }
           </AppText>
           {subtitle ? (
             <AppText
-              variant="caption"
+              variant="body"
               color={locked ? colors.lockedText : colors.textMuted}
               style={styles.subtitle}
             >
@@ -75,6 +77,7 @@ export function Card({ title, subtitle, icon, locked, selected, onPress, style }
           />
         )}
       </View>
+      {footer ? <View style={styles.footer}>{footer}</View> : null}
     </AnimatedPressable>
   );
 }
@@ -116,6 +119,9 @@ const makeStyles = () => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
+  },
+  footer: {
+    marginTop: spacing.md,
   },
   iconTile: {
     width: 44,

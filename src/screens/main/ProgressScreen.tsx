@@ -1,201 +1,134 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, StatTile, SectionHeader, Icon } from '../../components';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
-import { BADGES } from '../../lib/badges';
+import { Screen, AppText, Button, StatTile, SectionHeader } from '../../components';
+import { colors, fonts, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { entitled } from '../../config/features';
 import { useAppStore } from '../../store/useAppStore';
+import type { PhrasingMemory } from '../../lib/phrasingMemory';
 import type { RootStackParamList } from '../../navigation/types';
 
-const WEEKS = 5;
-const DAYS = WEEKS * 7;
-
-function lastNDays(n: number): string[] {
-  const out: string[] = [];
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    out.push(d.toISOString().slice(0, 10));
-  }
-  return out;
-}
-
-// Streak stats + a real practice heatmap built from the persisted activeDays.
-// Rebuilt per theme by the root screen; child components read the current value.
+// Progress = the natural phrasings you're collecting (real skill), not points.
+// "You own these now" = phrasings you've corrected at least once; "still
+// tripping you up" = recurring misses. Both driven by the local phrasing memory.
 let styles: ReturnType<typeof makeStyles>;
 
 export function ProgressScreen() {
   styles = useThemedStyles(makeStyles);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { width } = useWindowDimensions();
-  // Three badge tiles per row, accounting for the screen's horizontal padding + gaps.
-  const badgeTileWidth = (width - spacing.lg * 2 - spacing.sm * 2) / 3;
   const streak = useAppStore((s) => s.streak);
-  const activeDays = useAppStore((s) => s.activeDays);
-  const earnedBadges = useAppStore((s) => s.badges);
-  const earnedSet = useMemo(() => new Set(earnedBadges), [earnedBadges]);
+  const phrasings = useAppStore((s) => s.phrasings);
   const isSubscribed = useAppStore((s) => s.isSubscribed);
   const canBeforeAfter = entitled(isSubscribed, 'before_after');
 
-  const { days, activeSet, today, practiced } = useMemo(() => {
-    const set = new Set(activeDays);
-    const d = lastNDays(DAYS);
-    return {
-      days: d,
-      activeSet: set,
-      today: new Date().toISOString().slice(0, 10),
-      practiced: d.filter((x) => set.has(x)).length,
-    };
-  }, [activeDays]);
+  const { owned, tricky } = useMemo(() => {
+    const trickyList = phrasings
+      .filter((p) => p.count - p.fixedCount >= 2)
+      .sort((a, b) => b.count - b.fixedCount - (a.count - a.fixedCount))
+      .slice(0, 8);
+    const trickySet = new Set(trickyList.map((p) => p.said));
+    const ownedList = phrasings
+      .filter((p) => p.fixedCount >= 1 && !trickySet.has(p.said))
+      .sort((a, b) => b.fixedCount - a.fixedCount)
+      .slice(0, 12);
+    return { owned: ownedList, tricky: trickyList };
+  }, [phrasings]);
+
+  const learnedCount = useMemo(
+    () => phrasings.filter((p) => p.fixedCount >= 1).length,
+    [phrasings]
+  );
 
   return (
     <Screen scroll>
       <AppText variant="largeTitle">Progress</AppText>
+      <AppText variant="body" color={colors.textMuted} style={styles.intro}>
+        The natural phrasings you're collecting — your real progress.
+      </AppText>
 
       <View style={styles.statsRow}>
-        <StatTile label="Current streak" value={`${streak.current}`} size="lg" sub="days" mono />
-        <StatTile label="Longest" value={`${streak.longest}`} size="lg" sub="days" mono />
+        <StatTile label="Phrasings learned" value={`${learnedCount}`} size="lg" mono />
+        <StatTile
+          label="Day streak"
+          value={`${streak.current}`}
+          valueColor={colors.amber}
+          size="lg"
+          mono
+        />
       </View>
-
-      <View style={styles.heatHeader}>
-        <AppText variant="overline" color={colors.textMuted}>
-          LAST {WEEKS} WEEKS
-        </AppText>
-        {practiced > 0 ? (
-          <AppText variant="caption" color={colors.amber} mono>
-            {practiced} / {DAYS}
-          </AppText>
-        ) : null}
-      </View>
-      <View style={styles.heatmap}>
-        {days.map((date) => {
-          const active = activeSet.has(date);
-          const isToday = date === today;
-          return (
-            <View
-              key={date}
-              style={[
-                styles.cell,
-                active ? styles.cellActive : styles.cellEmpty,
-                isToday && styles.cellToday,
-              ]}
-            />
-          );
-        })}
-      </View>
-      {practiced === 0 ? (
-        <AppText variant="caption" color={colors.textFaint} style={styles.note}>
-          Finish a session to light up today.
-        </AppText>
-      ) : null}
 
       <Button
-        label={canBeforeAfter ? 'See your improvement' : 'See your improvement (Pro)'}
-        icon={canBeforeAfter ? 'trending-up' : 'lock'}
+        label={canBeforeAfter ? 'Hear your before & after' : 'Hear your before & after (Pro)'}
+        icon={canBeforeAfter ? 'headphones' : 'lock'}
         variant="secondary"
         onPress={() => navigation.navigate(canBeforeAfter ? 'BeforeAfter' : 'Paywall')}
-        style={styles.hearBtn}
+        style={styles.improveBtn}
       />
 
-      <SectionHeader>BADGES</SectionHeader>
-      <View style={styles.badges}>
-        {BADGES.map((b) => {
-          const earned = earnedSet.has(b.id);
-          return (
-            <View
-              key={b.id}
-              style={[styles.badgeTile, { width: badgeTileWidth }, !earned && styles.badgeLocked]}
-              accessible
-              accessibilityLabel={`${b.title}${earned ? ', earned' : ', locked'}. ${b.description}`}
-            >
-              <View style={styles.badgeIcon}>
-                <Icon name={b.icon} size={30} color={earned ? colors.accent : colors.textFaint} />
-              </View>
-              <AppText
-                variant="caption"
-                color={earned ? colors.text : colors.lockedText}
-                center
-                numberOfLines={2}
-                style={styles.badgeTitle}
-              >
-                {b.title}
-              </AppText>
-            </View>
-          );
-        })}
-      </View>
+      <SectionHeader>YOU OWN THESE NOW</SectionHeader>
+      {owned.length ? (
+        owned.map((p) => <PhraseCard key={p.said} entry={p} />)
+      ) : (
+        <AppText variant="caption" color={colors.textFaint}>
+          Nail a more natural rephrasing and it lands here.
+        </AppText>
+      )}
+
+      <SectionHeader>STILL TRIPPING YOU UP</SectionHeader>
+      {tricky.length ? (
+        tricky.map((p) => <PhraseCard key={p.said} entry={p} recurring />)
+      ) : (
+        <AppText variant="caption" color={colors.textFaint}>
+          Nothing recurring yet — keep practicing.
+        </AppText>
+      )}
     </Screen>
   );
 }
 
-const makeStyles = () => StyleSheet.create({
-  statsRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    marginTop: spacing.lg,
-  },
-  heatHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.xl,
-    marginBottom: spacing.sm,
-  },
-  heatmap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  cell: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.sm,
-  },
-  cellEmpty: {
-    backgroundColor: colors.surfaceAlt,
-  },
-  cellActive: {
-    backgroundColor: colors.amber,
-  },
-  cellToday: {
-    borderWidth: 2,
-    borderColor: colors.amber,
-  },
-  note: {
-    marginTop: spacing.md,
-  },
-  hearBtn: {
-    marginTop: spacing.lg,
-  },
-  badges: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  badgeTile: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: 96,
-    justifyContent: 'center',
-    ...shadows.card,
-  },
-  badgeLocked: {
-    backgroundColor: colors.locked,
-    borderColor: 'transparent',
-  },
-  badgeIcon: {
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeTitle: {
-    marginTop: spacing.xs,
-  },
-});
+function PhraseCard({ entry, recurring }: { entry: PhrasingMemory; recurring?: boolean }) {
+  return (
+    <View style={styles.phrase}>
+      <AppText variant="body">
+        <AppText variant="body" color={colors.textFaint} style={styles.said}>
+          "{entry.said}"
+        </AppText>
+        {'  →  '}
+        <AppText variant="body" color={colors.text} style={styles.better}>
+          "{entry.natural}"
+        </AppText>
+      </AppText>
+      {recurring ? (
+        <AppText variant="caption" color={colors.textFaint}>
+          seen{' '}
+          <AppText variant="caption" color={colors.textFaint} mono>
+            {entry.count}
+          </AppText>
+          ×
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
 
+const makeStyles = () =>
+  StyleSheet.create({
+    intro: { marginTop: spacing.xs },
+    statsRow: {
+      flexDirection: 'row',
+      gap: spacing.md,
+      marginTop: spacing.lg,
+    },
+    improveBtn: { marginTop: spacing.lg },
+    phrase: {
+      backgroundColor: colors.surface,
+      ...shadows.card,
+      borderRadius: radius.card,
+      padding: spacing.md,
+      marginBottom: spacing.sm,
+      gap: 2,
+    },
+    said: { textDecorationLine: 'line-through' },
+    better: { fontFamily: fonts.medium },
+  });

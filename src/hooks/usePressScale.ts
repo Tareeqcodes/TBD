@@ -1,29 +1,27 @@
 import { useRef } from 'react';
-import { Animated } from 'react-native';
+import { Animated, Easing } from 'react-native';
 
 /**
- * Subtle tactile press feedback: scales a Pressable down on press-in and springs
- * back on release. Transform-only + native-driven, so it never reflows layout.
- * Returns an Animated value plus the two press handlers to spread onto the
- * (Animated) Pressable.
+ * Consistent tactile press feedback: scale(0.98) + opacity 0.9 over 120ms with
+ * an ease-out curve, springing back on release. Transform/opacity only +
+ * native-driven, so it never reflows layout. Spread `style` onto the (Animated)
+ * Pressable and wire the two handlers.
  */
-export function usePressScale(scaleTo = 0.97) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const onPressIn = () => {
-    Animated.spring(scale, {
-      toValue: scaleTo,
+export function usePressScale(scaleTo = 0.98) {
+  const v = useRef(new Animated.Value(0)).current; // 0 = released, 1 = pressed
+
+  const animate = (to: number) =>
+    Animated.timing(v, {
+      toValue: to,
+      duration: 120,
+      easing: Easing.out(Easing.quad),
       useNativeDriver: true,
-      speed: 50,
-      bounciness: 0,
     }).start();
+
+  const style = {
+    transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, scaleTo] }) }],
+    opacity: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0.9] }),
   };
-  const onPressOut = () => {
-    Animated.spring(scale, {
-      toValue: 1,
-      useNativeDriver: true,
-      speed: 40,
-      bounciness: 6,
-    }).start();
-  };
-  return { scale, onPressIn, onPressOut };
+
+  return { style, onPressIn: () => animate(1), onPressOut: () => animate(0) };
 }

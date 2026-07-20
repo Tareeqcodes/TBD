@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Icon, Stepper } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
 import { useAppStore, type Language } from '../../store/useAppStore';
 import type { OnboardingStackParamList } from '../../navigation/types';
@@ -97,10 +97,9 @@ const makeStyles = () => StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
     padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.border,
+    borderRadius: radius.card,
     backgroundColor: colors.surface,
+    ...shadows.card,
   },
   optionOn: {
     borderColor: colors.accent,

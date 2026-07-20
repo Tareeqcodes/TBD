@@ -68,6 +68,9 @@ export interface RepLogEntry {
   // Feature 1 — whether the Stuck Helper hint fired (user froze). Lets coaching
   // later detect users who consistently freeze. Optional on old persisted reps.
   usedHint?: boolean;
+  // True when this rep was part of the Morning Warm-up ritual (drives Home's
+  // today's-warm-up progress, counted from the log rather than a separate field).
+  ritual?: boolean;
 }
 
 export interface RepInput {
@@ -83,6 +86,7 @@ export interface RepInput {
   naturalness?: 'natural' | 'a_little_off' | 'unnatural' | null;
   naturalnessIssueCount?: number;
   usedHint?: boolean;
+  ritual?: boolean;
 }
 
 export interface RepOutcome {
@@ -95,11 +99,21 @@ export interface RepOutcome {
   newBadges: BadgeId[];
 }
 
+// A celebration-worthy moment reached this session. Naturalness (improvement)
+// outranks streak (attendance) when both fire.
+export type Milestone = { kind: 'naturalness' | 'streak'; value: number };
+
+// Consecutive zero-issue reps that earn a naturalness celebration.
+export const NATURALNESS_MILESTONES = [3, 5, 10, 20];
+// Streak lengths (days) that earn a streak celebration.
+export const STREAK_MILESTONES = [3, 7, 14, 30];
+
 export interface SessionOutcome {
   sessionXp: number;
   newBadges: BadgeId[];
   isComeback: boolean;
   isStreakBest: boolean;
+  milestone: Milestone | null;
 }
 
 // Gamification fields SHARED across languages (one JSON blob in the cloud).
@@ -151,8 +165,6 @@ interface AppState {
   languages: Language[]; // which language courses are enabled
 
   isSubscribed: boolean;
-  repsToday: number;
-  repsTodayDate: string | null;
 
   countdownSeconds: number;
   ttsEnabled: boolean;
@@ -170,6 +182,7 @@ interface AppState {
   badges: BadgeId[];
   quickReps: number; // reps under the Quick Draw reflex threshold
   cleanFillerStreak: number; // consecutive zero-filler reps
+  cleanNaturalnessStreak: number; // consecutive reps with zero naturalness issues
   totalReps: number; // all-time completed reps
   lastRecapSeenDays: number; // activeDays.length when the last recap was viewed
 
@@ -190,6 +203,8 @@ interface AppState {
   sessionReflexes: number[];
   sessionNaturalness: ('natural' | 'a_little_off' | 'unnatural')[];
   sessionIssues: number;
+  // Highest naturalness milestone (consecutive clean reps) reached this session.
+  sessionCleanNatMilestone: number | null;
   // Phrasing changes accumulated across the current session (for the summary).
   sessionPhrasingChanges: SessionPhrasingChange[];
 
@@ -255,8 +270,6 @@ export const useAppStore = create<AppState>()(
       languages: ['en'],
 
       isSubscribed: false,
-      repsToday: 0,
-      repsTodayDate: null,
 
       countdownSeconds: 3,
       ttsEnabled: false,
@@ -271,6 +284,7 @@ export const useAppStore = create<AppState>()(
       badges: [],
       quickReps: 0,
       cleanFillerStreak: 0,
+      cleanNaturalnessStreak: 0,
       totalReps: 0,
       lastRecapSeenDays: 0,
 
@@ -284,6 +298,7 @@ export const useAppStore = create<AppState>()(
       sessionReflexes: [],
       sessionNaturalness: [],
       sessionIssues: 0,
+      sessionCleanNatMilestone: null,
       sessionPhrasingChanges: [],
 
       demoRep: null,
@@ -347,6 +362,7 @@ export const useAppStore = create<AppState>()(
           sessionReflexes: [],
           sessionNaturalness: [],
           sessionIssues: 0,
+          sessionCleanNatMilestone: null,
           sessionPhrasingChanges: [],
           combo: 0,
           sessionXp: 0,
@@ -401,6 +417,15 @@ export const useAppStore = create<AppState>()(
         const quickReps =
           s.quickReps + (reflexMs != null && reflexMs < BADGE_RULES.quickDrawReflexMs ? 1 : 0);
         const cleanFillerStreak = (fillerCount ?? 0) === 0 ? s.cleanFillerStreak + 1 : 0;
+        // Consecutive reps the coach flagged with zero naturalness issues. A rep
+        // without a naturalness read (null) breaks the run rather than counting.
+        const cleanNat =
+          input.naturalness != null && (input.naturalnessIssueCount ?? 0) === 0
+            ? s.cleanNaturalnessStreak + 1
+            : 0;
+        const sessionCleanNatMilestone = NATURALNESS_MILESTONES.includes(cleanNat)
+          ? cleanNat
+          : s.sessionCleanNatMilestone;
         const earned = new Set(s.badges);
         const newBadges: BadgeId[] = [];
         if (quickReps >= BADGE_RULES.quickDrawCount && !earned.has('quick_draw'))
@@ -424,6 +449,7 @@ export const useAppStore = create<AppState>()(
           naturalness: input.naturalness ?? null,
           naturalnessIssueCount: input.naturalnessIssueCount ?? 0,
           usedHint: input.usedHint ?? false,
+          ritual: input.ritual ?? false,
         };
 
         // Per-language slice for the active language.
@@ -447,6 +473,8 @@ export const useAppStore = create<AppState>()(
           totalReps: s.totalReps + 1,
           quickReps,
           cleanFillerStreak,
+          cleanNaturalnessStreak: cleanNat,
+          sessionCleanNatMilestone,
           badges: newBadges.length ? [...s.badges, ...newBadges] : s.badges,
           sessionScores: score != null ? [...s.sessionScores, score] : s.sessionScores,
           sessionReflexes: reflexMs != null ? [...s.sessionReflexes, reflexMs] : s.sessionReflexes,
@@ -475,9 +503,22 @@ export const useAppStore = create<AppState>()(
           ? s.activeDays
           : [...s.activeDays, today].slice(-400);
 
+        // Naturalness milestone is independent of the daily streak, so it can
+        // still fire on a second session the same day. Improvement > attendance.
+        const naturalnessMilestone: Milestone | null =
+          s.sessionCleanNatMilestone != null
+            ? { kind: 'naturalness', value: s.sessionCleanNatMilestone }
+            : null;
+
         if (s.streak.lastActiveDate === today) {
-          set({ activeDays: nextActiveDays }); // already counted today
-          return { sessionXp, newBadges: [], isComeback: false, isStreakBest: false };
+          set({ activeDays: nextActiveDays, sessionCleanNatMilestone: null }); // already counted today
+          return {
+            sessionXp,
+            newBadges: [],
+            isComeback: false,
+            isStreakBest: false,
+            milestone: naturalnessMilestone,
+          };
         }
 
         const wasBroken =
@@ -492,12 +533,23 @@ export const useAppStore = create<AppState>()(
           newBadges.push('marathoner');
         if (wasBroken && !earned.has('comeback')) newBadges.push('comeback');
 
+        const streakMilestone: Milestone | null = STREAK_MILESTONES.includes(current)
+          ? { kind: 'streak', value: current }
+          : null;
+
         set({
           streak: { current, longest, lastActiveDate: today },
           activeDays: nextActiveDays,
           badges: newBadges.length ? [...s.badges, ...newBadges] : s.badges,
+          sessionCleanNatMilestone: null,
         });
-        return { sessionXp, newBadges, isComeback: wasBroken, isStreakBest };
+        return {
+          sessionXp,
+          newBadges,
+          isComeback: wasBroken,
+          isStreakBest,
+          milestone: naturalnessMilestone ?? streakMilestone,
+        };
       },
 
       markRecapSeen: () => set((s) => ({ lastRecapSeenDays: s.activeDays.length })),
@@ -563,8 +615,6 @@ export const useAppStore = create<AppState>()(
         activeLanguage: s.activeLanguage,
         languages: s.languages,
         isSubscribed: s.isSubscribed,
-        repsToday: s.repsToday,
-        repsTodayDate: s.repsTodayDate,
         countdownSeconds: s.countdownSeconds,
         ttsEnabled: s.ttsEnabled,
         dailyReminderTime: s.dailyReminderTime,
@@ -576,6 +626,7 @@ export const useAppStore = create<AppState>()(
         badges: s.badges,
         quickReps: s.quickReps,
         cleanFillerStreak: s.cleanFillerStreak,
+        cleanNaturalnessStreak: s.cleanNaturalnessStreak,
         totalReps: s.totalReps,
         lastRecapSeenDays: s.lastRecapSeenDays,
         byLang: s.byLang,

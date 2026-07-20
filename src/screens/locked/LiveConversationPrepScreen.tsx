@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
-import { colors, radius, spacing, typography, useThemedStyles } from '../../theme';
+import { colors, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
 import { fetchCheatsheet, type Cheatsheet } from '../../services/cheatsheet';
 import type { RootStackParamList } from '../../navigation/types';
 
@@ -160,9 +160,8 @@ const makeStyles = () =>
     },
     item: {
       backgroundColor: colors.surface,
-      borderRadius: radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      ...shadows.card,
+      borderRadius: radius.card,
       padding: spacing.md,
     },
     rehearseBtn: { marginTop: spacing.xl },

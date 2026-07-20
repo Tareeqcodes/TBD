@@ -1,0 +1,147 @@
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Speech from 'expo-speech';
+import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { functions } from '../lib/appwrite';
+import { appwriteConfig, isTtsConfigured } from '../config/env';
+import { speechTag } from '../constants/languages';
+import { getActiveLanguage, type Language } from '../store/useAppStore';
+
+// Provider-agnostic voice seam. Callers only ever pass text in and hear audio
+// out — they never know (or care) whether it came from ElevenLabs, a cache, or
+// the device's built-in TTS. Swap the provider server-side in the /tts function
+// and nothing in the app changes.
+//
+// Flow:  local file cache  →  Appwrite /tts (cache → ElevenLabs → store)  →  play
+//        …and device TTS as the always-available fallback.
+
+const DIR = (FileSystem.cacheDirectory ?? '') + 'tts/';
+let dirReady = false;
+
+async function ensureDir(): Promise<void> {
+  if (dirReady || !FileSystem.cacheDirectory) return;
+  const info = await FileSystem.getInfoAsync(DIR);
+  if (!info.exists) await FileSystem.makeDirectoryAsync(DIR, { intermediates: true });
+  dirReady = true;
+}
+
+// Deterministic, collision-safe-enough filename for a (voice, language, text).
+function cacheKey(text: string, language: string, voice: string): string {
+  const s = `${voice}|${language}|${text}`;
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return `${h.toString(36)}-${s.length.toString(36)}`;
+}
+
+interface TtsResponse {
+  status: string;
+  url?: string;
+  audioBase64?: string;
+}
+
+// Returns a local file URI for the premium audio (cached or freshly generated),
+// or null if premium voice isn't available (→ caller falls back to device TTS).
+async function resolvePremiumUri(
+  text: string,
+  language: Language,
+  voice: string
+): Promise<string | null> {
+  if (!isTtsConfigured || !FileSystem.cacheDirectory) return null;
+  await ensureDir();
+
+  const localPath = `${DIR}${cacheKey(text, language, voice)}.mp3`;
+  const cached = await FileSystem.getInfoAsync(localPath);
+  if (cached.exists) return localPath;
+
+  // Miss → the server checks its own (cross-device) cache and generates on miss.
+  const exec = await functions.createExecution(
+    appwriteConfig.ttsFunctionId,
+    JSON.stringify({ text, language, voice }),
+    false
+  );
+  const parsed = JSON.parse(exec.responseBody || '{}') as TtsResponse;
+  if (parsed.status !== 'ok') return null;
+
+  if (parsed.url) {
+    const dl = await FileSystem.downloadAsync(parsed.url, localPath);
+    return dl.uri;
+  }
+  if (parsed.audioBase64) {
+    await FileSystem.writeAsStringAsync(localPath, parsed.audioBase64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return localPath;
+  }
+  return null;
+}
+
+let current: AudioPlayer | null = null;
+
+export interface SpeakOptions {
+  language?: Language;
+  voice?: string;
+  onDone?: () => void;
+}
+
+/** Stop any in-flight premium playback and device TTS. */
+export function stopSpeech(): void {
+  try {
+    Speech.stop();
+  } catch {
+    // ignore
+  }
+  if (current) {
+    try {
+      current.remove();
+    } catch {
+      // ignore
+    }
+    current = null;
+  }
+}
+
+/**
+ * Speak `text` with the best available voice. Tries premium (cached/generated),
+ * then falls back to device TTS. Never throws into the caller.
+ */
+export async function speak(text: string, opts: SpeakOptions = {}): Promise<void> {
+  const language = opts.language ?? getActiveLanguage();
+  const voice = opts.voice ?? 'default';
+  stopSpeech();
+
+  let uri: string | null = null;
+  try {
+    uri = await resolvePremiumUri(text, language, voice);
+  } catch {
+    uri = null;
+  }
+
+  if (uri) {
+    try {
+      const player = createAudioPlayer(uri);
+      current = player;
+      try {
+        // addListener exists at runtime (AudioPlayer extends SharedObject) but
+        // isn't surfaced on the bundled type — cast to reach it.
+        (player as unknown as {
+          addListener: (e: string, cb: (s: { didJustFinish?: boolean }) => void) => void;
+        }).addListener('playbackStatusUpdate', (s) => {
+          if (s?.didJustFinish) opts.onDone?.();
+        });
+      } catch {
+        // listener is best-effort; playback still works without it
+      }
+      player.play();
+      return;
+    } catch {
+      // fall through to device TTS
+    }
+  }
+
+  Speech.speak(text, {
+    language: speechTag(language),
+    rate: 0.98,
+    onDone: opts.onDone,
+    onError: opts.onDone,
+    onStopped: opts.onDone,
+  });
+}

@@ -226,7 +226,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
       {/* Transparent coaching framing (Phase 3.2) */}
       {coachCategory ? (
         <View style={styles.coachBanner}>
-          <AppText variant="caption" color={colors.accent}>
+          <AppText variant="caption" color={colors.text}>
             🎯 Themed around {CATEGORY_LABELS[coachCategory].toLowerCase()} — your trickiest
             category lately.
           </AppText>
@@ -277,7 +277,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
                   width: `${meterLevel(metering) * 100}%`,
                   backgroundColor:
                     (metering ?? -160) > SILENCE_DBFS
-                      ? colors.success
+                      ? colors.text
                       : colors.textFaint,
                 },
               ]}
@@ -345,8 +345,8 @@ function StuckHint({ visible, phrase }: { visible: boolean; phrase: string }) {
 
 const makeStyles = () => StyleSheet.create({
   coachBanner: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: radius.md,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.card,
     padding: spacing.md,
     marginTop: spacing.md,
   },

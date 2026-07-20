@@ -1,0 +1,13 @@
+{
+  "name": "tts",
+  "version": "1.0.0",
+  "description": "Reflex Learn: text → natural speech (ElevenLabs) with a Storage cache. Provider-agnostic voice seam.",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "test": "echo \"no tests\" && exit 0"
+  },
+  "dependencies": {
+    "node-appwrite": "^14.1.0"
+  }
+}

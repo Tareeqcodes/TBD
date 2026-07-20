@@ -3,9 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Card, Button, Tag, ProgressBar } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
-import { levelFromXp, xpIntoLevel, XP } from '../../lib/gamification';
+import { Screen, AppText, Card, Button, Icon } from '../../components';
+import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
 import { homePhrasingMessage } from '../../lib/phrasingMemory';
@@ -28,12 +27,21 @@ function flameForStreak(days: number): string {
   return '🔥';
 }
 
+function greetingForHour(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+// The Morning Warm-up ritual targets 3 reps/day.
+const WARMUP_TARGET = 3;
+
 let styles: ReturnType<typeof makeStyles>;
 
 export function HomeScreen({ navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const streak = useAppStore((s) => s.streak);
-  const xp = useAppStore((s) => s.xp);
   const activeDaysCount = useAppStore((s) => s.activeDays.length);
   const lastRecapSeenDays = useAppStore((s) => s.lastRecapSeenDays);
   const recapReady = isRecapAvailable(activeDaysCount, lastRecapSeenDays);
@@ -57,10 +65,16 @@ export function HomeScreen({ navigation }: Props) {
     pruneOrphanRecordings();
   }, []);
 
-  const level = levelFromXp(xp);
-  const progress = xpIntoLevel(xp) / XP.perLevel;
   const today = new Date().toISOString().slice(0, 10);
   const atRisk = streak.current > 0 && streak.lastActiveDate !== today;
+
+  // Today's warm-up progress — only Morning Warm-up (ritual) reps count, derived
+  // from the rep log (no separate state). Old reps without the flag are ignored.
+  const warmupRepsToday = useMemo(
+    () => repLog.filter((r) => r.ritual && r.createdAt.slice(0, 10) === today).length,
+    [repLog, today]
+  );
+  const warmupDone = warmupRepsToday >= WARMUP_TARGET;
 
   // One contextual nudge at a time (priority order) — not a stack of banners.
   const nudge = recapReady ? (
@@ -73,7 +87,7 @@ export function HomeScreen({ navigation }: Props) {
     />
   ) : atRisk ? (
     <View style={styles.riskBanner}>
-      <AppText variant="label" color={colors.warning}>
+      <AppText variant="label" color={colors.text}>
         🔥 Don't lose your {streak.current}-day streak
       </AppText>
       <AppText variant="caption" color={colors.textMuted}>
@@ -122,27 +136,16 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       ) : null}
 
-      {/* Header: greeting + level/streak in one tidy row */}
+      {/* Time-of-day greeting + streak in one tidy row */}
       <View style={styles.header}>
-        <View>
-          <Tag label="TODAY" />
-          <AppText variant="largeTitle" style={styles.headerTitle}>
-            Your daily ritual
-          </AppText>
-        </View>
+        <AppText variant="largeTitle" style={styles.greeting} numberOfLines={1}>
+          {greetingForHour()}
+        </AppText>
         <View style={styles.streakChip}>
           <AppText variant="heading" color={colors.amber} mono>
             {flameForStreak(streak.current)} {streak.current}
           </AppText>
         </View>
-      </View>
-
-      {/* Slim level / XP strip */}
-      <View style={styles.xpStrip}>
-        <AppText variant="caption" color={colors.textMuted}>
-          Level <AppText variant="caption" color={colors.textMuted} mono>{level}</AppText>
-        </AppText>
-        <ProgressBar progress={progress} />
       </View>
 
       {nudge}
@@ -153,6 +156,26 @@ export function HomeScreen({ navigation }: Props) {
           title="Morning Warm-up"
           subtitle={
             handsFree ? '3 Speed Rounds · 🎧 hands-free' : '3 Speed Rounds, back to back.'
+          }
+          style={warmupDone ? styles.cardDim : undefined}
+          footer={
+            warmupDone ? (
+              <View style={styles.warmupDoneRow}>
+                <Icon name="check" size={16} color={colors.amber} />
+                <AppText variant="caption" color={colors.textMuted}>
+                  Done today
+                </AppText>
+              </View>
+            ) : (
+              <View style={styles.todayDots}>
+                {Array.from({ length: WARMUP_TARGET }).map((_, i) => (
+                  <View
+                    key={i}
+                    style={[styles.todayDot, i < warmupRepsToday && styles.todayDotOn]}
+                  />
+                ))}
+              </View>
+            )
           }
           onPress={() => {
             logEvent('home_card_tapped', { card: 'morning_warmup' });
@@ -216,32 +239,49 @@ const makeStyles = () => StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: spacing.lg,
   },
-  headerTitle: {
-    marginTop: spacing.sm,
+  greeting: {
+    flex: 1,
+    paddingRight: spacing.md,
+  },
+  warmupDoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  cardDim: {
+    opacity: 0.65,
   },
   streakChip: {
     backgroundColor: colors.surface,
+    ...shadows.card,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
-  xpStrip: {
+  todayDots: {
+    flexDirection: 'row',
     gap: spacing.xs,
-    marginBottom: spacing.lg,
+  },
+  todayDot: {
+    flex: 1,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceAlt,
+  },
+  todayDotOn: {
+    backgroundColor: colors.amber,
   },
   nudge: {
     marginBottom: spacing.lg,
   },
   coachAccent: {
-    borderColor: colors.accent,
+    borderColor: colors.borderStrong,
   },
   riskBanner: {
-    backgroundColor: colors.warningSoft,
+    backgroundColor: colors.surfaceAlt,
     borderRadius: radius.md,
     padding: spacing.md,
     marginBottom: spacing.lg,

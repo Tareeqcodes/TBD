@@ -46,7 +46,7 @@ export function FirstScenarioScreen({ navigation }: Props) {
       <Tag label="YOUR FIRST SCENARIO" color={colors.text} />
 
       <View style={styles.card}>
-        <AppText variant="caption" color={colors.accent} style={styles.cardLabel}>
+        <AppText variant="caption" color={colors.text} style={styles.cardLabel}>
           {demo.label}
         </AppText>
         <AppText variant="heading" style={styles.scenario}>
@@ -158,7 +158,7 @@ function Recorder({
                 {
                   width: `${meterLevel(metering) * 100}%`,
                   backgroundColor:
-                    (metering ?? -160) > SILENCE_DBFS ? colors.success : colors.textFaint,
+                    (metering ?? -160) > SILENCE_DBFS ? colors.text : colors.textFaint,
                 },
               ]}
             />
