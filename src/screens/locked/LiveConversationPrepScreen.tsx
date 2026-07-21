@@ -5,7 +5,6 @@ import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
 import { fetchCheatsheet, type Cheatsheet } from '../../services/cheatsheet';
 import { entitled } from '../../config/features';
-import { hasHeroPersona } from '../../constants/livePersonas';
 import { useAppStore } from '../../store/useAppStore';
 import type { RootStackParamList } from '../../navigation/types';
 
@@ -89,7 +88,7 @@ export function LiveConversationPrepScreen({ route, navigation }: Props) {
         </>
       )}
 
-      {scenario && hasHeroPersona(scenario) && entitled(isSubscribed, 'live_rehearsal') ? (
+      {scenario && entitled(isSubscribed, 'live_rehearsal') ? (
         <Button
           label="Start live call (beta)"
           icon="phone-call"

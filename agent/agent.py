@@ -68,9 +68,17 @@ async def entrypoint(ctx: JobContext):
         agent=Agent(instructions=persona["system_prompt"]),
     )
 
-    # Deterministic opening line (matches the app's persona), then the LLM drives
-    # the rest of the back-and-forth.
-    await session.say(persona["opening_line"][language], allow_interruptions=True)
+    # Hero personas have a hand-written opening; for generic (custom) situations
+    # let the LLM open in character so the greeting fits the specific scenario.
+    if persona.get("is_hero"):
+        await session.say(persona["opening_line"][language], allow_interruptions=True)
+    else:
+        await session.generate_reply(
+            instructions=(
+                "Open the conversation: greet the user briefly and naturally, in "
+                "character as the other person in this situation. One or two sentences."
+            )
+        )
 
 
 if __name__ == "__main__":

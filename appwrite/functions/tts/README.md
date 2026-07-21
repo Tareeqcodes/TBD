@@ -9,7 +9,7 @@ without it.
 
 ```
 app ──(text, language, voice)──► /tts ──► [Storage cache hit?] ─yes─► return audioBase64
-                                              └─no─► ElevenLabs ─► store in bucket ─► return audioBase64
+                                              └─no─► Cartesia ─► store in bucket ─► return audioBase64
 app ◄──── audioBase64 ────┘   then: cache to expo-file-system → createAudioPlayer → play
 ```
 
@@ -26,19 +26,22 @@ climbs and per-request cost trends toward zero.
 
    | var | required | notes |
    |---|---|---|
-   | `ELEVENLABS_API_KEY` | ✅ | ElevenLabs key |
-   | `ELEVEN_VOICE_EN` | ✅ | voice id for English |
-   | `ELEVEN_VOICE_ES` | ✅ | voice id for Spanish |
+   | `CARTESIA_API_KEY` | ✅ | Cartesia key (same account as the agent worker) |
+   | `ENGLISH_VOICE_ID` | ✅ | Cartesia voice id for English |
+   | `SPANISH_VOICE_ID` | ✅ | Cartesia voice id for Spanish |
    | `TTS_BUCKET_ID` | ▲ | cross-device cache bucket (unset = regenerate every time) |
-   | `ELEVEN_MODEL` | — | default `eleven_multilingual_v2` |
+   | `CARTESIA_MODEL` | — | default `sonic-2` |
+   | `CARTESIA_VERSION` | — | API version header, default `2024-11-13` |
    | `MAX_TTS_CHARS` | — | cost guard, default `600` |
+
+   Values are in the repo-root `.env` (and this folder's gitignored `.env`).
 
 4. In `app.json` → `expo.extra`, set **`appwriteTtsFunctionId`** to this
    function's ID. That flips `isTtsConfigured` true and the app starts using it.
 
 ## Swapping providers
 
-Only `generate()` in `main.js` knows about ElevenLabs. To move to Cartesia /
+Only `generate()` in `main.js` knows about Cartesia. To move to ElevenLabs /
 OpenAI, rewrite that one function to return an mp3 `Buffer`. The cache key, the
 Storage layer, the response shape, and the entire app stay untouched — that's
 the point of the seam.

@@ -9,6 +9,7 @@ JOB_INTERVIEW = {
     "seed": "job interview",
     "name": "Alex",
     "role": "Hiring manager",
+    "is_hero": True,
     "system_prompt": (
         "You are Alex, a warm but focused hiring manager conducting a job interview. "
         "Keep your turns short and conversational (1-2 sentences) so the candidate does "
@@ -31,14 +32,20 @@ def _generic(scenario: str) -> dict:
         "seed": scenario,
         "name": "Partner",
         "role": label,
+        "is_hero": False,
         "system_prompt": (
-            f'You are a friendly conversation partner in this situation: "{label}". '
-            "Stay in character, keep your turns short and natural, and let the other "
-            "person do most of the talking. Never coach or correct - just converse."
+            f'The user wants to rehearse this real situation: "{label}". '
+            "Play the OTHER person in it - figure out who the counterpart is (their "
+            "manager, the interviewer, the landlord, a date, whoever it would realistically "
+            "be) and embody them: their goals, their tone, their pushback. Open the "
+            "conversation the way that person naturally would. Keep every turn short and "
+            "conversational (1-2 sentences) so the user does most of the talking; react to "
+            "what they say and ask natural follow-ups. Never coach, correct, explain, or "
+            "break character - you are the other person, not a language teacher."
         ),
         "opening_line": {
-            "en": "Hey! Good to finally talk. Where should we start?",
-            "es": "¡Hola! Qué bueno hablar por fin. ¿Por dónde empezamos?",
+            "en": "Okay - I'm all ears. Go ahead whenever you're ready.",
+            "es": "Muy bien, te escucho. Empieza cuando quieras.",
         },
     }
 

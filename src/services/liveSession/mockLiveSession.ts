@@ -97,6 +97,9 @@ export function createMockLiveSession(
   let ended = false;
   let elapsed = 0;
   let turn = 0;
+  // Guards the current user turn so its line is finalized exactly once (whether
+  // the stream completes on its own or the user taps "stop" first).
+  let userTurnFinalized = false;
   const userLines: string[] = [];
   // The partial currently streaming (so a stop can finalize it immediately).
   let streaming: { id: string; speaker: LiveSpeaker; full: string; cancel: () => void } | null = null;
@@ -175,20 +178,30 @@ export function createMockLiveSession(
   const beginUserTurn = (): void => {
     if (disposed || ended) return;
     cb.onPhase('user_speaking');
+    userTurnFinalized = false;
     // Stream the scripted line as if we were transcribing live speech.
     const line = script[turn]?.user ?? '';
-    if (line) streamLine('user', line, () => {});
+    if (line) {
+      streamLine('user', line, () => {
+        userTurnFinalized = true;
+      });
+    } else {
+      userTurnFinalized = true;
+    }
   };
 
   const endUserTurn = (): void => {
     if (disposed || ended) return;
-    // Finalize whatever's mid-stream (or synthesize the scripted line if the
-    // user stopped before it started).
     const line = script[turn]?.user ?? '';
+    // Finalize the line exactly once: cancel a still-streaming utterance, or
+    // emit it if the user stopped before streaming began. If the stream already
+    // completed on its own, it's already final — don't emit a duplicate.
     if (streaming && streaming.speaker === 'user') {
       streaming.cancel();
-    } else if (line) {
+      userTurnFinalized = true;
+    } else if (line && !userTurnFinalized) {
       cb.onTranscript({ id: uid(), speaker: 'user', text: line, final: true });
+      userTurnFinalized = true;
     }
     if (line) userLines.push(line);
 

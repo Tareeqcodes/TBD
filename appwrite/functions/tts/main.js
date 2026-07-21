@@ -8,27 +8,29 @@ import { InputFile } from 'node-appwrite/file';
 // Strategy (the whole reason premium voice is affordable):
 //   1. Deterministic cache key = sha256(voiceId | language | text).
 //   2. Look the audio up in an Appwrite Storage bucket (cross-device cache).
-//   3. Miss → generate with ElevenLabs, store it, return it.
+//   3. Miss → generate with Cartesia, store it, return it.
 // Corrections/prompts repeat heavily, so hits accumulate and cost trends down.
 //
-// Swapping ElevenLabs for Cartesia/OpenAI is a change to generate() ONLY — the
-// client never knows which provider produced the bytes.
+// The provider lives entirely in generate() — the client never knows which
+// engine produced the bytes. (Swap to ElevenLabs/OpenAI here and nothing else
+// changes.)
 //
 // Required function environment variables:
-//   ELEVENLABS_API_KEY   — ElevenLabs API key
-//   ELEVEN_VOICE_EN      — ElevenLabs voice id for English
-//   ELEVEN_VOICE_ES      — ElevenLabs voice id for Spanish
+//   CARTESIA_API_KEY   — Cartesia API key
+//   ENGLISH_VOICE_ID   — Cartesia voice id for English
+//   SPANISH_VOICE_ID   — Cartesia voice id for Spanish
 // Optional:
-//   ELEVEN_MODEL         — default "eleven_multilingual_v2"
-//   TTS_BUCKET_ID        — Storage bucket for the cross-device cache. If unset,
-//                          every request regenerates (still works, just pricier).
-//   MAX_TTS_CHARS        — reject longer text to bound cost (default 600).
+//   CARTESIA_MODEL     — default "sonic-2"
+//   CARTESIA_VERSION   — Cartesia API version header (default "2024-11-13")
+//   TTS_BUCKET_ID      — Storage bucket for the cross-device cache. If unset,
+//                        every request regenerates (still works, just pricier).
+//   MAX_TTS_CHARS      — reject longer text to bound cost (default 600).
 //   The dynamic key (x-appwrite-key) needs files.read + files.write on the bucket.
 
-const VOICE_ENV = { en: 'ELEVEN_VOICE_EN', es: 'ELEVEN_VOICE_ES' };
+const VOICE_ENV = { en: 'ENGLISH_VOICE_ID', es: 'SPANISH_VOICE_ID' };
 
 function voiceIdFor(language, env) {
-  return env[VOICE_ENV[language] || VOICE_ENV.en] || env.ELEVEN_VOICE_EN || '';
+  return env[VOICE_ENV[language] || VOICE_ENV.en] || env.ENGLISH_VOICE_ID || '';
 }
 
 function keyFor(voiceId, language, text) {
@@ -36,25 +38,27 @@ function keyFor(voiceId, language, text) {
   return h.slice(0, 36); // valid Appwrite fileId, 144 bits of collision safety
 }
 
-async function generate(text, voiceId, env, log) {
-  const model = env.ELEVEN_MODEL || 'eleven_multilingual_v2';
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`;
-  const r = await fetch(url, {
+async function generate(text, voiceId, language, env, log) {
+  const model = env.CARTESIA_MODEL || 'sonic-2';
+  const version = env.CARTESIA_VERSION || '2024-11-13';
+  const r = await fetch('https://api.cartesia.ai/tts/bytes', {
     method: 'POST',
     headers: {
-      'xi-api-key': env.ELEVENLABS_API_KEY,
+      'X-API-Key': env.CARTESIA_API_KEY,
+      'Cartesia-Version': version,
       'Content-Type': 'application/json',
-      Accept: 'audio/mpeg',
     },
     body: JSON.stringify({
-      text,
       model_id: model,
-      voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+      transcript: text,
+      voice: { mode: 'id', id: voiceId },
+      language,
+      output_format: { container: 'mp3', sample_rate: 44100, bit_rate: 128000 },
     }),
   });
   if (!r.ok) {
     const body = await r.text().catch(() => '');
-    log(`ElevenLabs ${r.status}: ${body.slice(0, 200)}`);
+    log(`Cartesia ${r.status}: ${body.slice(0, 200)}`);
     throw new Error(`tts_provider_${r.status}`);
   }
   return Buffer.from(await r.arrayBuffer());
@@ -75,7 +79,7 @@ function storageClient(req, env) {
 export default async ({ req, res, log, error }) => {
   const env = process.env;
   try {
-    if (!env.ELEVENLABS_API_KEY) return res.json({ status: 'error', message: 'not_configured' });
+    if (!env.CARTESIA_API_KEY) return res.json({ status: 'error', message: 'not_configured' });
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const text = (body.text || '').toString().trim();
@@ -102,7 +106,7 @@ export default async ({ req, res, log, error }) => {
     }
 
     // 2. generate
-    const audio = await generate(text, voiceId, env, log);
+    const audio = await generate(text, voiceId, language, env, log);
 
     // 3. store for next time (best-effort — never block the response on it)
     if (store) {

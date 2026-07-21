@@ -7,6 +7,7 @@ import { useLiveSession } from '../hooks/useLiveSession';
 import { getLivePersona } from '../constants/livePersonas';
 import { naturalnessLabel } from '../lib/metrics';
 import { logEvent } from '../services/analytics';
+import { isLiveConfigured } from '../config/env';
 import { useAppStore } from '../store/useAppStore';
 import type { Debrief } from '../services/rehearsal';
 import type { LivePhase } from '../services/liveSession';
@@ -112,6 +113,17 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
             <View style={[styles.statusDot, micActive && styles.statusDotLive]} />
             <AppText variant="caption" color={colors.textMuted}>
               {phaseLabel(phase, persona.name)}
+            </AppText>
+          </View>
+        ) : null}
+
+        {/* Demo notice — the mock plays a sample script and can't hear you yet.
+            Only real (LiveKit) sessions capture your speech. */}
+        {!isLiveConfigured && !debrief ? (
+          <View style={styles.demoBanner}>
+            <Icon name="info" size={13} color={colors.textMuted} />
+            <AppText variant="caption" color={colors.textMuted} style={styles.demoText}>
+              Demo — {persona.name} follows a sample script and can't hear you yet. Enable live voice to talk for real.
             </AppText>
           </View>
         ) : null}
@@ -265,6 +277,17 @@ const makeStyles = () =>
       backgroundColor: colors.textFaint,
     },
     statusDotLive: { backgroundColor: colors.record },
+    demoBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.xs,
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      marginTop: spacing.sm,
+    },
+    demoText: { flex: 1 },
     list: { flex: 1, marginTop: spacing.md },
     listContent: { gap: spacing.sm, paddingBottom: spacing.md },
     bubble: {
