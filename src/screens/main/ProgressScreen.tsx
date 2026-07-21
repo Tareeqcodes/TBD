@@ -44,7 +44,7 @@ export function ProgressScreen() {
     <Screen scroll>
       <AppText variant="largeTitle">Progress</AppText>
       <AppText variant="body" color={colors.textMuted} style={styles.intro}>
-        The natural phrasings you're collecting — your real progress.
+        The natural phrasings you're collecting your real progress.
       </AppText>
 
       <View style={styles.statsRow}>

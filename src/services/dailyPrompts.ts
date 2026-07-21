@@ -2,10 +2,20 @@ import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import { useAppStore, getActiveLanguage } from '../store/useAppStore';
 import { promptTexts } from '../constants/prompts';
+import { prefetch } from './speech';
 
 const today = () => new Date().toISOString().slice(0, 10);
 // Offline fallback morning prompts, in the active practice language.
 const staticFallback = () => promptTexts(getActiveLanguage(), 'speed_round');
+
+// Step 6 — warm premium-voice audio for freshly-fetched prompts, so hands-free /
+// read-aloud playback is instant. Only when the user actually reads prompts
+// aloud; `prefetch` itself no-ops unless premium voice is available (Pro).
+function warmPrompts(prompts: string[]): void {
+  const s = useAppStore.getState();
+  if (!s.handsFreeModeEnabled && !s.ttsEnabled) return;
+  void prefetch(prompts, { language: getActiveLanguage() });
+}
 
 // Returns today's morning warm-up prompts: cached if already fetched today,
 // else asks Claude (via the analyze-rep function) for a fresh set and caches it.
@@ -20,6 +30,7 @@ export async function ensureDailyPrompts(): Promise<string[]> {
   if (!isAppwriteConfigured) {
     const fallback = staticFallback();
     store.setDailyPrompts(today(), fallback);
+    warmPrompts(fallback);
     return fallback;
   }
 
@@ -32,6 +43,7 @@ export async function ensureDailyPrompts(): Promise<string[]> {
     const parsed = JSON.parse(execution.responseBody || '{}');
     if (parsed.status === 'ok' && Array.isArray(parsed.prompts) && parsed.prompts.length >= 3) {
       store.setDailyPrompts(today(), parsed.prompts);
+      warmPrompts(parsed.prompts);
       return parsed.prompts;
     }
   } catch {
@@ -40,6 +52,7 @@ export async function ensureDailyPrompts(): Promise<string[]> {
 
   const fallback = staticFallback();
   store.setDailyPrompts(today(), fallback);
+  warmPrompts(fallback);
   return fallback;
 }
 

@@ -7,6 +7,13 @@ const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string>;
 
 const filled = (v: string) => !!v && !v.startsWith('REPLACE_WITH');
 
+/**
+ * True inside Expo Go, where native modules (LiveKit/WebRTC) aren't available.
+ * The live-session factory uses this to stay on the mock adapter in Go and only
+ * load the real LiveKit transport in a dev/production build.
+ */
+export const isExpoGo = Constants.executionEnvironment === 'storeClient';
+
 export const appwriteConfig = {
   endpoint: extra.appwriteEndpoint ?? 'https://cloud.appwrite.io/v1',
   projectId: extra.appwriteProjectId ?? '',
@@ -14,6 +21,9 @@ export const appwriteConfig = {
   analyzeFunctionId: extra.appwriteAnalyzeFunctionId ?? '',
   // Premium TTS (ElevenLabs) proxy + cache. Optional — falls back to device TTS.
   ttsFunctionId: extra.appwriteTtsFunctionId ?? '',
+  // Live rehearsal (LiveKit) token minter. Optional — falls back to the
+  // turn-based Rehearsal screen until deployed.
+  liveTokenFunctionId: extra.appwriteLiveTokenFunctionId ?? '',
   // Cloud progress backup (optional — local persistence works without it).
   progressDatabaseId: extra.appwriteProgressDatabaseId ?? '',
   progressCollectionId: extra.appwriteProgressCollectionId ?? '',
@@ -31,6 +41,10 @@ export const isAppwriteConfigured =
 /** True once the premium-voice (/tts) function is wired up. */
 export const isTtsConfigured =
   filled(appwriteConfig.projectId) && filled(appwriteConfig.ttsFunctionId);
+
+/** True once the live-rehearsal (LiveKit) token function is wired up. */
+export const isLiveConfigured =
+  filled(appwriteConfig.projectId) && filled(appwriteConfig.liveTokenFunctionId);
 
 /** True once the cloud progress collection IDs are filled in. */
 export const isProgressSyncConfigured =

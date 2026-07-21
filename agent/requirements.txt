@@ -1,0 +1,8 @@
+# LiveKit Agents worker for live voice rehearsal. Pin to the current 1.x line;
+# check https://docs.livekit.io/agents/ if the API has shifted.
+livekit-agents
+livekit-plugins-silero
+livekit-plugins-deepgram
+livekit-plugins-cartesia
+livekit-plugins-anthropic
+python-dotenv

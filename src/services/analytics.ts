@@ -20,7 +20,8 @@ export type AnalyticsEvent =
   | 'home_card_tapped'
   | 'practice_library_tapped'
   | 'paywall_hit'
-  | 'rehearsal_started';
+  | 'rehearsal_started'
+  | 'rehearsal_completed';
 
 type Props = Record<string, string | number | boolean | null | undefined>;
 

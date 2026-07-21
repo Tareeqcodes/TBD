@@ -3,8 +3,15 @@ import * as Speech from 'expo-speech';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isTtsConfigured } from '../config/env';
+import { entitled } from '../config/features';
 import { speechTag } from '../constants/languages';
-import { getActiveLanguage, type Language } from '../store/useAppStore';
+import { getActiveLanguage, useAppStore, type Language } from '../store/useAppStore';
+
+// Premium voice is a Pro perk (free users stay on device TTS — a real paywall
+// reason, and it aligns marginal voice cost with revenue).
+function premiumAvailable(): boolean {
+  return isTtsConfigured && entitled(useAppStore.getState().isSubscribed, 'premium_voice');
+}
 
 // Provider-agnostic voice seam. Callers only ever pass text in and hear audio
 // out — they never know (or care) whether it came from ElevenLabs, a cache, or
@@ -45,7 +52,7 @@ async function resolvePremiumUri(
   language: Language,
   voice: string
 ): Promise<string | null> {
-  if (!isTtsConfigured || !FileSystem.cacheDirectory) return null;
+  if (!premiumAvailable() || !FileSystem.cacheDirectory) return null;
   await ensureDir();
 
   const localPath = `${DIR}${cacheKey(text, language, voice)}.mp3`;
@@ -80,6 +87,26 @@ export interface SpeakOptions {
   language?: Language;
   voice?: string;
   onDone?: () => void;
+}
+
+/**
+ * Warm the cache for texts we know will be spoken soon (e.g. the day's prompts),
+ * so playback is instant. Best-effort and silent — no-op when premium voice
+ * isn't available (device TTS needs no warming).
+ */
+export async function prefetch(texts: string[], opts: SpeakOptions = {}): Promise<void> {
+  if (!premiumAvailable()) return;
+  const language = opts.language ?? getActiveLanguage();
+  const voice = opts.voice ?? 'default';
+  for (const text of texts) {
+    const t = text?.trim();
+    if (!t) continue;
+    try {
+      await resolvePremiumUri(t, language, voice);
+    } catch {
+      // best-effort — skip failures, they'll just generate lazily on play
+    }
+  }
 }
 
 /** Stop any in-flight premium playback and device TTS. */

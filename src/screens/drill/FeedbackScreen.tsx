@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -7,11 +7,11 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { Screen, AppText, Button, Tag, Icon, type IconName } from '../../components';
+import { Screen, AppText, Button, Tag, Icon } from '../../components';
 import { colors, fonts, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
 import { speechTag } from '../../constants/languages';
 import { speak, stopSpeech } from '../../services/speech';
-import { useAppStore, type RepOutcome } from '../../store/useAppStore';
+import { useAppStore } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import { persistRecording } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
@@ -23,13 +23,9 @@ import {
   smoothnessScore,
   fluencyScore,
   formatReflex,
-  scoreTier,
 } from '../../lib/metrics';
 import { normalizePhrase } from '../../lib/phrasingMemory';
-import { ShareCard } from '../../components/ShareCard';
-import { shareCard, shareChallenge } from '../../lib/share';
 import { entitled } from '../../config/features';
-import { APP_NAME } from '../../constants/brand';
 import type { DrillMode, Language } from '../../store/useAppStore';
 import type { RepAnalysis, RepFeedback } from '../../types/feedback';
 import type { RootStackParamList } from '../../navigation/types';
@@ -49,64 +45,6 @@ const ISSUE_LABEL: Record<string, string> = {
   too_formal: 'too formal',
   other: 'phrasing',
 };
-
-// Lead the share card with naturalness (the product); fall back to speed.
-function repShareContent(
-  feedback: RepFeedback | null,
-  score: number | null,
-  reflexMs: number | null,
-  outcome: RepOutcome | null,
-  streakCurrent: number
-): { eyebrow: string; value: string; unit: string; caption: string; message: string } {
-  const streakLine = streakCurrent > 0 ? `${streakCurrent}-day streak 🔥` : APP_NAME;
-  if (feedback?.naturalness_rating) {
-    const n = feedback.naturalness_issues?.length ?? 0;
-    if (n > 0) {
-      return {
-        eyebrow: 'Naturalness',
-        value: `${n}`,
-        unit: n === 1 ? 'phrasing learned' : 'phrasings learned',
-        caption: streakLine,
-        message: `Learned ${n} more natural way${n === 1 ? '' : 's'} to say things on ${APP_NAME} 🗣️`,
-      };
-    }
-    return {
-      eyebrow: 'Naturalness',
-      value: 'Natural',
-      unit: 'nailed it',
-      caption: streakLine,
-      message: `Sounded natural on ${APP_NAME} 🗣️`,
-    };
-  }
-  const bests = outcome?.newBests ?? [];
-  if (bests.includes('reflex') && reflexMs != null) {
-    const v = formatReflex(reflexMs);
-    return {
-      eyebrow: 'New personal best',
-      value: v,
-      unit: 'reflex time',
-      caption: streakLine,
-      message: `New personal best — ${v} speaking reflex on ${APP_NAME} ⚡`,
-    };
-  }
-  if (score != null) {
-    const isBest = bests.includes('fluency');
-    return {
-      eyebrow: isBest ? 'New best score' : 'Fluency score',
-      value: `${score}`,
-      unit: 'fluency score',
-      caption: streakLine,
-      message: `${isBest ? 'New best — ' : ''}Fluency score ${score} on ${APP_NAME} 🎯`,
-    };
-  }
-  return {
-    eyebrow: 'Speaking reflexes',
-    value: reflexMs != null ? formatReflex(reflexMs) : APP_NAME,
-    unit: reflexMs != null ? 'reflex time' : '',
-    caption: streakLine,
-    message: `Training my English speaking reflexes on ${APP_NAME}`,
-  };
-}
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Feedback'>;
 
@@ -445,10 +383,8 @@ function Scorecard({
   }, [transcript, feedback, reflexMs, durationMs]);
 
   const recordedRef = useRef(false);
-  const [outcome, setOutcome] = useState<RepOutcome | null>(null);
   const [coachTip, setCoachTip] = useState<string | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
   useEffect(() => {
     if (recordedRef.current) return;
     recordedRef.current = true;
@@ -474,7 +410,6 @@ function Scorecard({
         promptText,
         audioUri: durableUri,
       });
-      setOutcome(result);
       // Fold this rep's naturalness issues into the local phrasing memory.
       store.recordRepPhrasings(feedback?.naturalness_issues ?? []);
       // Celebrate a personal best or badge with a success buzz.
@@ -496,7 +431,6 @@ function Scorecard({
   }, [metrics.score, reflexMs]);
 
   const bestReflexMs = useAppStore((s) => s.byLang[s.activeLanguage].bestReflexMs);
-  const streakCurrent = useAppStore((s) => s.streak.current);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
   // Phrasing memory → "seen before" counts for this rep's issue phrases.
   const phrasingMemory = useAppStore((s) => s.phrasings);
@@ -509,13 +443,6 @@ function Scorecard({
     const flagged = (feedback?.filler_words_used ?? []).map((w) => w.toLowerCase());
     return new Set([...DISFLUENCIES, ...flagged]);
   }, [feedback]);
-
-  // Pick the most impressive dimension for the share card.
-  const cardRef = useRef<View>(null);
-  const share = useMemo(
-    () => repShareContent(feedback, metrics.score, reflexMs, outcome, streakCurrent),
-    [feedback, metrics.score, reflexMs, outcome, streakCurrent]
-  );
 
   // Guard against the old function shape (pre-redeploy) lacking naturalness fields.
   const nat = feedback?.naturalness_rating ? naturalnessHero(feedback.naturalness_rating) : null;
@@ -604,7 +531,7 @@ function Scorecard({
         <View style={styles.naturalHero}>
           <Tag label="NATURALNESS" color={colors.text} />
           <AppText variant="body" color={colors.textMuted} style={styles.naturalRating}>
-            The naturalness coach didn't respond this time — your transcript and stats are below.
+            The naturalness coach didn't respond this time your transcript and stats are below.
           </AppText>
         </View>
       )}
@@ -615,97 +542,17 @@ function Scorecard({
         {bestReflexMs != null ? `   ·   best ${formatReflex(bestReflexMs)}` : ''}
       </AppText>
 
-      {/* Everything else (fluency, flow, smoothness, fillers, XP) is secondary */}
-      <Pressable onPress={() => setShowDetails((v) => !v)} style={styles.transcriptToggle}>
-        <AppText variant="label" color={colors.textMuted}>
-          {showDetails ? 'Hide details' : 'Show details'}
-        </AppText>
-        <Icon
-          name={showDetails ? 'chevron-up' : 'chevron-down'}
-          size={16}
-          color={colors.textMuted}
-        />
-      </Pressable>
-
-      {showDetails ? (
-        <View style={styles.detailsSection}>
-          <View style={styles.statsCard}>
-            <View style={styles.statsTop}>
-              <AppText variant="label" color={colors.textMuted}>
-                Fluency{' '}
-                <AppText variant="label" color={colors.textMuted} mono>
-                  {metrics.score ?? '—'}
-                </AppText>
-              </AppText>
-              {outcome ? <RewardPill label={`+${outcome.xpGained} XP`} /> : null}
-            </View>
-            <View style={styles.dials}>
-              <Dial
-                icon="activity"
-                label="Flow"
-                value={metrics.wpm != null ? `${metrics.wpm}` : '—'}
-                sub="wpm"
-                score={metrics.dials.flow}
-                mono
-              />
-              <Dial
-                icon="target"
-                label="Smooth"
-                value={feedback ? feedback.hesitation_estimate : '—'}
-                sub={feedback ? `${feedback.filler_word_count} fillers` : 'pending'}
-                score={metrics.dials.smoothness}
-              />
-            </View>
-          </View>
-
-          {/* Micro-coaching tip — rare */}
-          {coachTip ? (
-            <View style={styles.coachCard}>
-              <AppText variant="label" color={colors.text}>
-                💡 Coach
-              </AppText>
-              <AppText variant="body" style={styles.coachText}>
-                {coachTip}
-              </AppText>
-            </View>
-          ) : null}
+      {/* Rare micro-coaching tip */}
+      {coachTip ? (
+        <View style={styles.coachCard}>
+          <AppText variant="overline" color={colors.textMuted}>
+            COACH
+          </AppText>
+          <AppText variant="body" style={styles.coachText}>
+            {coachTip}
+          </AppText>
         </View>
       ) : null}
-
-      <View style={styles.shareRow}>
-        <Button
-          label="Share"
-          icon="share-2"
-          variant="secondary"
-          onPress={() => shareCard(cardRef, share.message)}
-          style={styles.shareBtnHalf}
-        />
-        <Button
-          label="Challenge"
-          icon="award"
-          variant="secondary"
-          onPress={() =>
-            shareChallenge({
-              mode,
-              promptIndex,
-              promptText,
-              score: metrics.score,
-            })
-          }
-          style={styles.shareBtnHalf}
-        />
-      </View>
-
-      {/* Off-screen branded share template */}
-      <View style={styles.offscreen} pointerEvents="none">
-        <ShareCard
-          ref={cardRef}
-          eyebrow={share.eyebrow}
-          value={share.value}
-          unit={share.unit}
-          caption={share.caption}
-        />
-      </View>
 
       {/* Transcript — tucked behind a toggle to keep the screen light */}
       {transcript ? (
@@ -731,68 +578,6 @@ function Scorecard({
           ) : null}
         </View>
       ) : null}
-    </View>
-  );
-}
-
-// --- Reward pill (the one small XP acknowledgment, behind Show details) ------
-
-function useEntrance() {
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.spring(v, { toValue: 1, useNativeDriver: true, friction: 6, tension: 80 }).start();
-  }, [v]);
-  return {
-    opacity: v,
-    transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }],
-  };
-}
-
-function RewardPill({ label }: { label: string }) {
-  const anim = useEntrance();
-  return (
-    <Animated.View style={[styles.rewardPill, anim]}>
-      <AppText variant="label" color={colors.accent} mono>
-        {label}
-      </AppText>
-    </Animated.View>
-  );
-}
-
-function Dial({
-  icon,
-  label,
-  value,
-  sub,
-  score,
-  mono,
-}: {
-  icon: IconName;
-  label: string;
-  value: string;
-  sub: string;
-  score: number | null;
-  mono?: boolean;
-}) {
-  return (
-    <View style={styles.dial}>
-      <View style={styles.dialLabelRow}>
-        <Icon name={icon} size={13} color={colors.textFaint} />
-        <AppText variant="caption" color={colors.textMuted}>
-          {label}
-        </AppText>
-      </View>
-      <AppText variant="title" mono={mono} style={styles.dialValue}>
-        {value}
-      </AppText>
-      <AppText variant="caption" color={colors.textFaint}>
-        {sub}
-      </AppText>
-      <View style={styles.dialTrack}>
-        <View
-          style={[styles.dialFill, { width: `${score ?? 0}%`, backgroundColor: colors.text }]}
-        />
-      </View>
     </View>
   );
 }
@@ -928,9 +713,6 @@ const makeStyles = () => StyleSheet.create({
     marginTop: spacing.lg,
     textAlign: 'center',
   },
-  detailsSection: {
-    gap: spacing.md,
-  },
   naturalRating: {
     marginTop: spacing.xs,
   },
@@ -989,33 +771,6 @@ const makeStyles = () => StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  statsCard: {
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
-    padding: spacing.md,
-    marginTop: spacing.md,
-    gap: spacing.md,
-  },
-  statsTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  shareRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  shareBtnHalf: {
-    flex: 1,
-  },
-  offscreen: {
-    position: 'absolute',
-    top: -10000,
-    left: 0,
-  },
   hero: {
     backgroundColor: colors.surface,
     ...shadows.card,
@@ -1027,12 +782,6 @@ const makeStyles = () => StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  rewardPill: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
   },
   heroRow: {
     flexDirection: 'row',
@@ -1047,34 +796,6 @@ const makeStyles = () => StyleSheet.create({
     letterSpacing: -1,
   },
   heroSide: { flex: 1, gap: spacing.xs },
-
-  dials: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  dial: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  dialLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  dialValue: { marginVertical: spacing.xs },
-  dialTrack: {
-    height: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceAlt,
-    overflow: 'hidden',
-    marginTop: spacing.xs,
-  },
-  dialFill: { height: '100%', borderRadius: radius.pill },
 
   noteCard: {
     backgroundColor: colors.accentSoft,

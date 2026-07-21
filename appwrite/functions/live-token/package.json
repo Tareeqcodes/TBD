@@ -1,0 +1,13 @@
+{
+  "name": "live-token",
+  "version": "1.0.0",
+  "description": "Reflex Learn: mints short-lived LiveKit access tokens for live voice rehearsal. The API secret stays server-side.",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "test": "echo \"no tests\" && exit 0"
+  },
+  "dependencies": {
+    "livekit-server-sdk": "^2.9.0"
+  }
+}

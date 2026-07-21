@@ -79,6 +79,9 @@ export type RootStackParamList = {
   LiveConversationPrep: { scenario?: string } | undefined;
   EveningReview: undefined;
   Rehearsal: { scenario: string };
+  // Real-time voice rehearsal (Pro). Stage 0 runs on a mocked adapter; Stages
+  // 1–3 swap in the LiveKit + Cartesia transport behind the same screen.
+  LiveRehearsal: { scenario: string };
 
   Recap: undefined;
   BeforeAfter: undefined;

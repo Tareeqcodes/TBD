@@ -4,6 +4,9 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag } from '../../components';
 import { colors, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
 import { fetchCheatsheet, type Cheatsheet } from '../../services/cheatsheet';
+import { entitled } from '../../config/features';
+import { hasHeroPersona } from '../../constants/livePersonas';
+import { useAppStore } from '../../store/useAppStore';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LiveConversationPrep'>;
@@ -17,6 +20,7 @@ let styles: ReturnType<typeof makeStyles>;
 export function LiveConversationPrepScreen({ route, navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const presetScenario = route.params?.scenario ?? null;
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
   const [custom, setCustom] = useState('');
   const [loading, setLoading] = useState(false);
   const [sheet, setSheet] = useState<Cheatsheet | null>(null);
@@ -84,6 +88,15 @@ export function LiveConversationPrepScreen({ route, navigation }: Props) {
           />
         </>
       )}
+
+      {scenario && hasHeroPersona(scenario) && entitled(isSubscribed, 'live_rehearsal') ? (
+        <Button
+          label="Start live call (beta)"
+          icon="phone-call"
+          onPress={() => navigation.navigate('LiveRehearsal', { scenario })}
+          style={styles.coachBtn}
+        />
+      ) : null}
 
       {scenario ? (
         <Button

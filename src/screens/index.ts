@@ -24,5 +24,6 @@ export { LiveConversationPrepScreen } from './locked/LiveConversationPrepScreen'
 export { EveningReviewScreen } from './locked/EveningReviewScreen';
 export { RecapScreen } from './RecapScreen';
 export { RehearsalScreen } from './RehearsalScreen';
+export { LiveRehearsalScreen } from './LiveRehearsalScreen';
 export { BeforeAfterScreen } from './BeforeAfterScreen';
 export { PaywallScreen } from './PaywallScreen';

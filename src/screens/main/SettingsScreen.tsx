@@ -8,13 +8,17 @@ import {
   UIManager,
   View,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen, AppText, SegmentedControl, Icon, type IconName } from '../../components';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import Constants from 'expo-constants';
 import { useAppStore, type Language, type ThemePreference } from '../../store/useAppStore';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
 import { APP_NAME, APP_TAGLINE } from '../../constants/brand';
+import { entitled } from '../../config/features';
 import { syncDailyReminder } from '../../services/notifications';
+import type { RootStackParamList } from '../../navigation/types';
 
 // Enable smooth expand/collapse (the nested TTS row) on Android too.
 if (
@@ -51,6 +55,9 @@ function shiftTime(hhmm: string, deltaMinutes: number): string {
 
 export function SettingsScreen() {
   const styles = useThemedStyles(makeStyles);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
+  const hasPremiumVoice = entitled(isSubscribed, 'premium_voice');
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const setCountdownSeconds = useAppStore((s) => s.setCountdownSeconds);
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
@@ -183,6 +190,25 @@ export function SettingsScreen() {
               accessibilityLabel="Read prompts aloud"
             />
           </View>
+        ) : null}
+
+        {/* Natural-voice upsell — free plays the device voice; Pro is lifelike. */}
+        {!hasPremiumVoice ? (
+          <Pressable
+            onPress={() => navigation.navigate('Paywall')}
+            accessibilityRole="button"
+            accessibilityLabel="Upgrade to Pro for a natural voice"
+            style={({ pressed }) => [styles.voiceUpsell, pressed && styles.voiceUpsellPressed]}
+          >
+            <Icon name="lock" size={16} color={colors.textMuted} />
+            <View style={styles.featureText}>
+              <AppText variant="label">Natural voice with Pro</AppText>
+              <AppText variant="caption" color={colors.textMuted} style={styles.featureSub}>
+                Free plays your device voice. Pro speaks in a lifelike human voice.
+              </AppText>
+            </View>
+            <Icon name="chevron-right" size={18} color={colors.textFaint} />
+          </Pressable>
         ) : null}
       </View>
 
@@ -405,6 +431,18 @@ const makeStyles = () => StyleSheet.create({
     paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
+  },
+  voiceUpsell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  voiceUpsellPressed: {
+    opacity: 0.6,
   },
   timeWrap: {
     marginTop: spacing.md,

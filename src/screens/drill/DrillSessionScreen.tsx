@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Animated, Linking, StyleSheet, View } from 'react-native';
-import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag, ProgressBar } from '../../components';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
@@ -14,7 +13,7 @@ import {
   PROMPTS_PER_SESSION,
 } from '../../constants/prompts';
 import { useAppStore } from '../../store/useAppStore';
-import { speechTag } from '../../constants/languages';
+import { speak, stopSpeech } from '../../services/speech';
 import { logEvent } from '../../services/analytics';
 import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
 import type { RootStackParamList } from '../../navigation/types';
@@ -128,14 +127,8 @@ export function DrillSessionScreen({ route, navigation }: Props) {
           resolve();
         };
         try {
-          Speech.stop();
-          Speech.speak(promptText, {
-            rate: 0.98,
-            language: speechTag(activeLanguage),
-            onDone: finish,
-            onStopped: finish,
-            onError: finish,
-          });
+          // Premium voice (ElevenLabs, cached) when available; device TTS otherwise.
+          speak(promptText, { language: activeLanguage, onDone: finish });
         } catch {
           finish();
         }
@@ -163,17 +156,16 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   // hands-free mode the prelude already read it, so we skip the countdown read.
   useEffect(() => {
     if (phase === 'recording') {
-      Speech.stop();
+      stopSpeech();
       return;
     }
     if (phase === 'countdown' && ttsEnabled && !handsFreeModeEnabled) {
-      Speech.stop();
-      Speech.speak(promptText, { rate: 0.98, language: speechTag(activeLanguage) });
+      speak(promptText, { language: activeLanguage });
     }
   }, [phase, ttsEnabled, handsFreeModeEnabled, promptText, activeLanguage]);
 
   useEffect(() => () => {
-    Speech.stop();
+    stopSpeech();
   }, []);
 
   // --- Mic permission denied (Section 14 error state) -------------------

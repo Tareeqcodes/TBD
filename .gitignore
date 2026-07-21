@@ -35,7 +35,7 @@ yarn-error.*
 # env / secrets — never commit API keys (OpenAI / Anthropic / Appwrite)
 .env
 .env.*
-!.env.example
+.env.example
 *.local
 
 # Appwrite function dependencies (installed at deploy time)
@@ -47,3 +47,6 @@ appwrite/functions/*/node_modules/
 # generated native folders
 /ios
 /android
+README.md
+CLAUDE.md
+

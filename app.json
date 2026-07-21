@@ -39,17 +39,20 @@
       ],
       "expo-sharing",
       "expo-font",
-      "expo-notifications"
+      "expo-notifications",
+      "@livekit/react-native-expo-plugin",
+      "@config-plugins/react-native-webrtc"
     ],
     "extra": {
       "appwriteEndpoint": "https://cloud.appwrite.io/v1",
       "appwriteProjectId": "6a37facf00276fa6af34",
       "appwriteAudioBucketId": "6a38015d003e14f24f77",
       "appwriteAnalyzeFunctionId": "6a380040000df36c8382",
+      "appwriteLiveTokenFunctionId": "REPLACE_WITH_LIVE_TOKEN_FUNCTION_ID",
       "appwriteProgressDatabaseId": "6a3bec00003dbd992357",
       "appwriteProgressCollectionId": "dbprogress",
       "appwriteEventsCollectionId": "dbevents",
-    "appwritePhrasingCollectionId": "phrasing",
+      "appwritePhrasingCollectionId": "phrasing",
       "revenueCatApiKeyIos": "REPLACE_WITH_REVENUECAT_IOS_KEY",
       "revenueCatApiKeyAndroid": "goog_crUUMFsROgIfjlvuKxndhNoXXfa",
       "eas": {
