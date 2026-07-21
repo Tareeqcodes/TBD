@@ -21,9 +21,6 @@ export const appwriteConfig = {
   analyzeFunctionId: extra.appwriteAnalyzeFunctionId ?? '',
   // Premium TTS (ElevenLabs) proxy + cache. Optional — falls back to device TTS.
   ttsFunctionId: extra.appwriteTtsFunctionId ?? '',
-  // Live rehearsal (LiveKit) token minter. Optional — falls back to the
-  // turn-based Rehearsal screen until deployed.
-  liveTokenFunctionId: extra.appwriteLiveTokenFunctionId ?? '',
   // Cloud progress backup (optional — local persistence works without it).
   progressDatabaseId: extra.appwriteProgressDatabaseId ?? '',
   progressCollectionId: extra.appwriteProgressCollectionId ?? '',
@@ -42,9 +39,18 @@ export const isAppwriteConfigured =
 export const isTtsConfigured =
   filled(appwriteConfig.projectId) && filled(appwriteConfig.ttsFunctionId);
 
-/** True once the live-rehearsal (LiveKit) token function is wired up. */
+/**
+ * True once live rehearsal is ready to use the REAL LiveKit transport. The token
+ * is minted by the analyze-rep function's `mint_live_token` action, so there's
+ * no separate function id — instead this is an explicit "backend is ready"
+ * switch. Set `liveRehearsalEnabled: "true"` in app.json extra only after the
+ * LiveKit env vars are set on the analyze-rep function AND you're on a dev build.
+ * Until then the app stays on the mock live session.
+ */
 export const isLiveConfigured =
-  filled(appwriteConfig.projectId) && filled(appwriteConfig.liveTokenFunctionId);
+  filled(appwriteConfig.projectId) &&
+  filled(appwriteConfig.analyzeFunctionId) &&
+  extra.liveRehearsalEnabled === 'true';
 
 /** True once the cloud progress collection IDs are filled in. */
 export const isProgressSyncConfigured =

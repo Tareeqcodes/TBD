@@ -1,14 +1,20 @@
+import crypto from 'crypto';
 import Anthropic from '@anthropic-ai/sdk';
+import { AccessToken } from 'livekit-server-sdk';
 import { FEEDBACK_SCHEMA, systemPromptFor } from './feedbackSchema.js';
 
-// Practice languages. `whisper` is the OpenAI transcription language hint;
-// `name` is injected into the generation prompts. English is the default so
-// existing behaviour is unchanged when no language is sent.
+
 const LANGS = {
   en: { name: 'English', whisper: 'en' },
   es: { name: 'Spanish', whisper: 'es' },
 };
 const langOf = (code) => LANGS[code] || LANGS.en;
+
+// Safe LiveKit participant identity from a (possibly messy) userId.
+function sanitizeIdentity(userId) {
+  const clean = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  return clean || `guest_${crypto.randomBytes(6).toString('hex')}`;
+}
 
 // analyze-rep: receive a rep's audio (base64) → transcribe with Whisper →
 // grade retrieval speed with Claude → return structured feedback.
@@ -106,6 +112,37 @@ export default async ({ req, res, log, error }) => {
     } catch (e) {
       error(`Debrief failed: ${e.message}`);
       return res.json({ status: 'error', message: 'Could not build the debrief.' });
+    }
+  }
+
+  // --- Action: mint a short-lived LiveKit token for a live rehearsal (no audio) ---
+  // Merged here (instead of its own function) to stay within the free-tier
+  // 2-function limit. The LiveKit API secret NEVER leaves the server; the client
+  // gets only a token scoped to one server-generated private room, plus the ws
+  // URL. scenario/language ride along as participant metadata so the agent
+  // worker knows which persona to play.
+  // Requires env: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET.
+  if (body.action === 'mint_live_token') {
+    try {
+      const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = process.env;
+      if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) {
+        return res.json({ status: 'error', message: 'not_configured' });
+      }
+      const identity = sanitizeIdentity(body.userId);
+      const scenario = (body.scenario || '').toString().slice(0, 120);
+      const tokenLang = body.language === 'es' ? 'es' : 'en';
+      const room = `rehearsal_${crypto.randomUUID()}`;
+      const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
+        identity,
+        ttl: process.env.LIVE_TOKEN_TTL || '10m',
+        metadata: JSON.stringify({ scenario, language: tokenLang }),
+      });
+      at.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true });
+      const token = await at.toJwt();
+      return res.json({ status: 'ok', token, url: LIVEKIT_URL, room, identity });
+    } catch (e) {
+      error(`Live token failed: ${e.message}`);
+      return res.json({ status: 'error', message: e.message || 'token_failed' });
     }
   }
 

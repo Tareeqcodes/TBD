@@ -1,8 +1,8 @@
 """Reflex Learn — live rehearsal agent (LiveKit Agents worker).
 
 The AI conversation partner for the real-time voice rehearsal. It joins each
-rehearsal room, reads the participant's metadata (scenario + language, set by the
-`live-token` Appwrite function), plays the matching persona, and runs the
+rehearsal room, reads the participant's metadata (scenario + language, set by the analyze-rep
+function's `mint_live_token` action), plays the matching persona, and runs the
 low-latency loop:
 
     Silero VAD  →  Deepgram STT  →  Anthropic Claude Haiku  →  Cartesia Sonic TTS
@@ -45,7 +45,7 @@ async def entrypoint(ctx: JobContext):
     await ctx.connect()
     logger.info("agent joined room %s", ctx.room.name)
 
-    # The human joins with metadata {scenario, language} minted by live-token.
+    # The human joins with metadata {scenario, language} minted by mint_live_token.
     participant = await ctx.wait_for_participant()
     try:
         meta = json.loads(participant.metadata or "{}")
