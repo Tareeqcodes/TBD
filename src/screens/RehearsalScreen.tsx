@@ -7,12 +7,11 @@ import {
   setAudioModeAsync,
   useAudioRecorder,
 } from 'expo-audio';
-import * as Speech from 'expo-speech';
 import { Screen, AppText, Button, Tag, Icon } from '../components';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
 import { naturalnessLabel } from '../lib/metrics';
 import { useAppStore } from '../store/useAppStore';
-import { speechTag } from '../constants/languages';
+import { speak as speakAloud, stopSpeech } from '../services/speech';
 import { logEvent } from '../services/analytics';
 import {
   openingLine,
@@ -62,8 +61,8 @@ export function RehearsalScreen({ route, navigation }: Props) {
   const speak = (text: string) => {
     if (!ttsEnabled || !text) return;
     setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
-    Speech.stop();
-    Speech.speak(text, { rate: 0.98, language: speechTag(activeLanguage) });
+    stopSpeech();
+    void speakAloud(text, { language: activeLanguage });
   };
 
   const addMsg = (m: Msg) => setMessages((prev) => [...prev, m]);
@@ -83,7 +82,7 @@ export function RehearsalScreen({ route, navigation }: Props) {
     })();
     return () => {
       cancelled = true;
-      Speech.stop();
+      stopSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -98,7 +97,7 @@ export function RehearsalScreen({ route, navigation }: Props) {
       addMsg({ id: uid(), kind: 'coach', text: 'Microphone is off — enable it in Settings to reply.' });
       return;
     }
-    Speech.stop();
+    stopSpeech();
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
     try {
       await recorder.prepareToRecordAsync();
@@ -148,7 +147,7 @@ export function RehearsalScreen({ route, navigation }: Props) {
   };
 
   const endConversation = async () => {
-    Speech.stop();
+    stopSpeech();
     setPhase('thinking');
     const d = await debriefConversation(scenario, userLinesRef.current);
     setDebrief(d);

@@ -8,6 +8,7 @@ import {
   getPrompt,
   getPromptCategory,
   getCategoryPrompt,
+  seededPick,
   CATEGORY_LABELS,
   MAX_RECORDING_SECONDS,
   PROMPTS_PER_SESSION,
@@ -45,7 +46,7 @@ let styles: ReturnType<typeof makeStyles>;
 
 export function DrillSessionScreen({ route, navigation }: Props) {
   styles = useThemedStyles(makeStyles);
-  const { mode, sessionLength, promptIndex = 0, coachCategory, ritual, customPrompts } =
+  const { mode, sessionLength, promptIndex = 0, coachCategory, ritual, customPrompts, sessionSeed = 0 } =
     route.params;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const dailyPrompts = useAppStore((s) => s.byLang[s.activeLanguage].dailyPrompts);
@@ -73,17 +74,17 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   const promptText = customList
     ? customList[promptIndex % customList.length]
     : coachCategory
-      ? getCategoryPrompt(activeLanguage, mode, coachCategory, promptIndex)
+      ? getCategoryPrompt(activeLanguage, mode, coachCategory, promptIndex, sessionSeed)
       : ritualPrompts
-        ? ritualPrompts[promptIndex % ritualPrompts.length]
-        : getPrompt(activeLanguage, mode, promptIndex);
+        ? seededPick(ritualPrompts, promptIndex, sessionSeed)
+        : getPrompt(activeLanguage, mode, promptIndex, sessionSeed);
   const promptCategory: string = customList
     ? 'unknown'
     : coachCategory
       ? coachCategory
       : ritualPrompts
         ? 'unknown'
-        : getPromptCategory(activeLanguage, mode, promptIndex);
+        : getPromptCategory(activeLanguage, mode, promptIndex, sessionSeed);
   const maxRecordingSeconds = MAX_RECORDING_SECONDS[mode];
 
   // Reset the per-session score/reflex buffer at the start of a session.
@@ -110,9 +111,10 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         coachCategory,
         ritual,
         customPrompts,
+        sessionSeed,
       });
     },
-    [navigation, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, ritual, customPrompts]
+    [navigation, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, ritual, customPrompts, sessionSeed]
   );
 
   // Feature 2 — hands-free: read the prompt aloud, then start the countdown.
@@ -213,7 +215,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      <Tag label={`PROMPT ${promptIndex + 1} OF ${total}`} />
+      <Tag label={`CUE ${promptIndex + 1} OF ${total}`} />
 
       {/* Transparent coaching framing (Phase 3.2) */}
       {coachCategory ? (

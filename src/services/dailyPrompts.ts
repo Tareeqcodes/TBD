@@ -1,6 +1,6 @@
 import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
-import { useAppStore, getActiveLanguage } from '../store/useAppStore';
+import { useAppStore, getActiveLanguage, type DrillMode } from '../store/useAppStore';
 import { promptTexts } from '../constants/prompts';
 import { prefetch } from './speech';
 
@@ -56,6 +56,33 @@ export async function ensureDailyPrompts(): Promise<string[]> {
   return fallback;
 }
 
+// Fresh AI-generated prompts for a drill session, mode-aware (speed_round vs
+// sentence_completion). Falls back to the shuffled seed pool when offline, on
+// error, or if generation is slow — so a drill ALWAYS starts promptly.
+export async function fetchSessionPrompts(mode: DrillMode, count: number): Promise<string[]> {
+  const pool = shuffle(promptTexts(getActiveLanguage(), mode)).slice(0, count);
+  if (!isAppwriteConfigured) return pool;
+  try {
+    const exec = functions.createExecution(
+      appwriteConfig.analyzeFunctionId,
+      JSON.stringify({ action: 'suggest_prompts', style: mode, count, language: getActiveLanguage() }),
+      false
+    );
+    // Cap the wait so a cold function never leaves the user staring at a spinner.
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000));
+    const execution = await Promise.race([exec, timeout]);
+    if (!execution) return pool;
+    const parsed = JSON.parse(execution.responseBody || '{}');
+    if (parsed.status === 'ok' && Array.isArray(parsed.prompts) && parsed.prompts.length >= 3) {
+      const ai = parsed.prompts.filter((p: unknown) => typeof p === 'string' && (p as string).trim());
+      if (ai.length >= 3) return ai.slice(0, count);
+    }
+  } catch {
+    // fall through to pool
+  }
+  return pool;
+}
+
 /** Today's cached prompts, or null if not fetched yet today. */
 export function todaysPrompts(): string[] | null {
   const store = useAppStore.getState();
@@ -80,10 +107,21 @@ const STATIC_CURVEBALLS: Record<string, string[]> = {
   ],
 };
 
+// Randomize order so repeated sessions don't feel identical (esp. the static
+// fallback pool). The fresh-from-Claude path already varies its content.
+function shuffle<T>(list: T[]): T[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 // Fresh each time (no caching) — Evening Review reactive practice.
 export async function fetchCurveballs(count = 5): Promise<string[]> {
   const fallback = STATIC_CURVEBALLS[getActiveLanguage()] ?? STATIC_CURVEBALLS.en;
-  if (!isAppwriteConfigured) return fallback;
+  if (!isAppwriteConfigured) return shuffle(fallback);
   try {
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
@@ -97,10 +135,10 @@ export async function fetchCurveballs(count = 5): Promise<string[]> {
     );
     const parsed = JSON.parse(execution.responseBody || '{}');
     if (parsed.status === 'ok' && Array.isArray(parsed.prompts) && parsed.prompts.length >= 3) {
-      return parsed.prompts;
+      return shuffle(parsed.prompts);
     }
   } catch {
     // fall through
   }
-  return fallback;
+  return shuffle(fallback);
 }

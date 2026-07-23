@@ -158,18 +158,44 @@ export const MAX_RECORDING_SECONDS: Record<DrillMode, number> = {
   sentence_completion: 20,
 };
 
-export function getPrompt(language: Language, mode: DrillMode, index: number): string {
-  const list = PROMPTS[language][mode];
-  return list[index % list.length].text;
+// Deterministic Fisher–Yates shuffle of [0..n) from a seed. Same seed ⇒ same
+// order, so a session's prompts stay consistent across its reps while varying
+// between sessions (each new session passes a fresh random seed).
+function seededOrder(n: number, seed: number): number[] {
+  const order = Array.from({ length: n }, (_, i) => i);
+  let s = (seed || 1) >>> 0;
+  const rand = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+/** Pick from a pool by index, shuffled per-session by `seed` (0 = original order). */
+export function seededPick<T>(list: T[], index: number, seed: number): T {
+  if (!seed || list.length === 0) return list[index % list.length];
+  const order = seededOrder(list.length, seed);
+  return list[order[index % list.length]];
+}
+
+export function getPrompt(language: Language, mode: DrillMode, index: number, seed = 0): string {
+  return seededPick(PROMPTS[language][mode], index, seed).text;
 }
 
 export function getPromptCategory(
   language: Language,
   mode: DrillMode,
-  index: number
+  index: number,
+  seed = 0
 ): PromptCategory {
-  const list = PROMPTS[language][mode];
-  return list[index % list.length].category;
+  return seededPick(PROMPTS[language][mode], index, seed).category;
 }
 
 export function promptsByCategory(
@@ -187,10 +213,10 @@ export function getCategoryPrompt(
   language: Language,
   mode: DrillMode,
   category: PromptCategory,
-  index: number
+  index: number,
+  seed = 0
 ): string {
-  const list = promptsByCategory(language, mode, category);
-  return list[index % list.length].text;
+  return seededPick(promptsByCategory(language, mode, category), index, seed).text;
 }
 
 // The demo scenario shown during onboarding (screens 3 + 4), in the language

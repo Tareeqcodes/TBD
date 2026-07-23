@@ -32,7 +32,6 @@ export type RootStackParamList = {
   Onboarding: NavigatorScreenParams<OnboardingStackParamList>;
   Main: NavigatorScreenParams<MainTabParamList>;
 
-  ModePicker: undefined;
   DrillSession: {
     mode: DrillMode;
     sessionLength: SessionLength;
@@ -44,6 +43,9 @@ export type RootStackParamList = {
     coachCategory?: PromptCategory;
     // explicit prompt list (Live Conversation Prep rehearse / Evening Review)
     customPrompts?: string[];
+    // per-session shuffle seed so prompts vary between sessions but stay stable
+    // across a session's reps. Generated at launch; threaded rep-to-rep.
+    sessionSeed?: number;
   };
   Feedback: {
     mode: DrillMode;
@@ -66,6 +68,8 @@ export type RootStackParamList = {
     ritual?: boolean;
     // explicit prompt list (rehearse / evening review) — propagated to next prompt
     customPrompts?: string[];
+    // per-session shuffle seed — threaded back to the next rep's DrillSession.
+    sessionSeed?: number;
     // Feature 1 — the Stuck Helper hint fired during this rep (user froze).
     usedHint?: boolean;
   };

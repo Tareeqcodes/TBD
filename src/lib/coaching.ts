@@ -96,8 +96,8 @@ export function detectPatterns(repLog: RepLogEntry[]): CoachPattern[] {
     patterns.push({
       id: `category-${wc.category}`,
       kind: 'category',
-      observation: `${wc.label} prompts score lowest for you right now.`,
-      tip: `Run a few ${wc.label.toLowerCase()} prompts back-to-back.`,
+      observation: `${wc.label} cues score lowest for you right now.`,
+      tip: `Run a few ${wc.label.toLowerCase()} cues back-to-back.`,
       severity: 60 + Math.round(wc.gap),
     });
   }

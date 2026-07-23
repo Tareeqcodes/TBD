@@ -14,7 +14,6 @@ export { ProgressScreen } from './main/ProgressScreen';
 export { SettingsScreen } from './main/SettingsScreen';
 
 // Drill flow
-export { ModePickerScreen } from './drill/ModePickerScreen';
 export { DrillSessionScreen } from './drill/DrillSessionScreen';
 export { FeedbackScreen } from './drill/FeedbackScreen';
 export { SessionSummaryScreen } from './drill/SessionSummaryScreen';

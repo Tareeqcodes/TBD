@@ -439,6 +439,15 @@ const PROMPT_STYLES = {
 - Format each as: a quote of what the other person says, then "— respond." e.g. "Your boss says: 'I don't think you're ready for this.' — respond."
 - Vary the social situations (work, friends, strangers, family). Realistic and a little challenging.
 - Each answerable out loud in 20–40 seconds. No numbering.`,
+  speed_round: `Generate {n} short, open-ended {lang} speaking prompts for a rapid fluency drill.
+- Conversational questions that make someone speak naturally for 30–45 seconds.
+- Varied: mix opinions, personal reflection, hypotheticals, and easy "what do you think" questions.
+- Each under ~12 words. No numbering. Avoid clichés like "tell me about yourself".`,
+  sentence_completion: `Generate {n} {lang} sentence-completion stems for a quick speaking drill.
+- Each is the START of a sentence with a blank the user finishes OUT LOUD naturally.
+- Use "___" for the blank. e.g. "The best part of my week was ___" or "I've been meaning to ___ but ___".
+- Everyday, natural phrasing that trains real collocations. Vary the topics.
+- Each completable out loud in ~20 seconds. No numbering.`,
 };
 
 // Generate a fresh, varied set of speaking prompts (morning or curveball style).

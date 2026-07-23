@@ -1,19 +1,19 @@
-import React, { useEffect, useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Card, Button, Icon } from '../../components';
+import { Screen, AppText, Card, SegmentedControl } from '../../components';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
 import { homePhrasingMessage } from '../../lib/phrasingMemory';
-import { ensureDailyPrompts } from '../../services/dailyPrompts';
+import { fetchSessionPrompts } from '../../services/dailyPrompts';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
-import type { PromptCategory } from '../../constants/prompts';
+import { PROMPTS_PER_SESSION, type PromptCategory } from '../../constants/prompts';
 import { LANGUAGE_META } from '../../constants/languages';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStore, type DrillMode, type SessionLength } from '../../store/useAppStore';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 
 type Props = CompositeScreenProps<
@@ -34,8 +34,10 @@ function greetingForHour(): string {
   return 'Good evening';
 }
 
-// The Morning Warm-up ritual targets 3 reps/day.
-const WARMUP_TARGET = 3;
+const LENGTH_OPTIONS: { label: string; value: SessionLength }[] = [
+  { label: 'Quick · 3', value: 'quick' },
+  { label: 'Standard · 5', value: 'standard' },
+];
 
 let styles: ReturnType<typeof makeStyles>;
 
@@ -54,12 +56,10 @@ export function HomeScreen({ navigation }: Props) {
   const activeLanguage = useAppStore((s) => s.activeLanguage);
   const languages = useAppStore((s) => s.languages);
   const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
-  const handsFree = useAppStore((s) => s.handsFreeModeEnabled);
+  const length = useAppStore((s) => s.preferredDrillLength);
+  const setPreferredDrillLength = useAppStore((s) => s.setPreferredDrillLength);
 
-  // Refetch the morning prompts for whichever language is active.
-  useEffect(() => {
-    ensureDailyPrompts();
-  }, [activeLanguage]);
+  const [loadingMode, setLoadingMode] = useState<DrillMode | null>(null);
 
   useEffect(() => {
     pruneOrphanRecordings();
@@ -68,13 +68,25 @@ export function HomeScreen({ navigation }: Props) {
   const today = new Date().toISOString().slice(0, 10);
   const atRisk = streak.current > 0 && streak.lastActiveDate !== today;
 
-  // Today's warm-up progress — only Morning Warm-up (ritual) reps count, derived
-  // from the rep log (no separate state). Old reps without the flag are ignored.
-  const warmupRepsToday = useMemo(
-    () => repLog.filter((r) => r.ritual && r.createdAt.slice(0, 10) === today).length,
-    [repLog, today]
+  // Tapping a drill fetches fresh AI prompts for that mode (pool fallback), then
+  // starts the session. Brief loading state keeps the tap responsive.
+  const startDrill = async (mode: DrillMode) => {
+    if (loadingMode) return;
+    setLoadingMode(mode);
+    logEvent('home_card_tapped', { card: mode });
+    const prompts = await fetchSessionPrompts(mode, PROMPTS_PER_SESSION[length]);
+    setLoadingMode(null);
+    navigation.navigate('DrillSession', { mode, sessionLength: length, customPrompts: prompts });
+  };
+
+  const loadingFooter = (
+    <View style={styles.loadingFooter}>
+      <ActivityIndicator size="small" color={colors.accent} />
+      <AppText variant="caption" color={colors.textMuted}>
+        Getting your cues ready…
+      </AppText>
+    </View>
   );
-  const warmupDone = warmupRepsToday >= WARMUP_TARGET;
 
   // One contextual nudge at a time (priority order) — not a stack of banners.
   const nudge = recapReady ? (
@@ -88,7 +100,7 @@ export function HomeScreen({ navigation }: Props) {
   ) : atRisk ? (
     <View style={styles.riskBanner}>
       <AppText variant="label" color={colors.text}>
-        🔥 Don't lose your {streak.current}-day streak
+        🔥 Don't lose your {streak.current}day streak
       </AppText>
       <AppText variant="caption" color={colors.textMuted}>
         A quick session today keeps it alive.
@@ -98,12 +110,13 @@ export function HomeScreen({ navigation }: Props) {
     <Card
       icon="target"
       title={`Work on ${weak.label.toLowerCase()}`}
-      subtitle={`${weak.label} prompts have been your trickiest lately.`}
+      subtitle={`${weak.label} cues have been your trickiest lately.`}
       onPress={() =>
         navigation.navigate('DrillSession', {
           mode: 'speed_round',
-          sessionLength: 'quick',
+          sessionLength: length,
           coachCategory: weak.category as PromptCategory,
+          sessionSeed: Math.floor(Math.random() * 1e9),
         })
       }
       style={[styles.nudge, styles.coachAccent]}
@@ -150,43 +163,34 @@ export function HomeScreen({ navigation }: Props) {
 
       {nudge}
 
+      {/* Session length — remembered; applies to both drills. */}
+      <View style={styles.lengthRow}>
+        <AppText variant="overline" color={colors.textMuted}>
+          SESSION LENGTH
+        </AppText>
+        <SegmentedControl
+          bare
+          options={LENGTH_OPTIONS}
+          value={length}
+          onChange={setPreferredDrillLength}
+          getA11yLabel={(o) => `${o.label} session`}
+        />
+      </View>
+
       <View style={styles.cards}>
         <Card
-          icon="sunrise"
-          title="Morning Warm-up"
-          subtitle={
-            handsFree ? '3 Speed Rounds · 🎧 hands-free' : '3 Speed Rounds, back to back.'
-          }
-          style={warmupDone ? styles.cardDim : undefined}
-          footer={
-            warmupDone ? (
-              <View style={styles.warmupDoneRow}>
-                <Icon name="check" size={16} color={colors.amber} />
-                <AppText variant="caption" color={colors.textMuted}>
-                  Done today
-                </AppText>
-              </View>
-            ) : (
-              <View style={styles.todayDots}>
-                {Array.from({ length: WARMUP_TARGET }).map((_, i) => (
-                  <View
-                    key={i}
-                    style={[styles.todayDot, i < warmupRepsToday && styles.todayDotOn]}
-                  />
-                ))}
-              </View>
-            )
-          }
-          onPress={() => {
-            logEvent('home_card_tapped', { card: 'morning_warmup' });
-            navigation.navigate('DrillSession', {
-              mode: 'speed_round',
-              sessionLength: 'quick',
-              ritual: true,
-              coachCategory:
-                weak && Math.random() < 0.5 ? (weak.category as PromptCategory) : undefined,
-            });
-          }}
+          icon="zap"
+          title="Speed Round"
+          subtitle="Answer quick questions out loud, back to back."
+          footer={loadingMode === 'speed_round' ? loadingFooter : undefined}
+          onPress={() => startDrill('speed_round')}
+        />
+        <Card
+          icon="edit-3"
+          title="Sentence Completion"
+          subtitle="Finish each sentence naturally  fast."
+          footer={loadingMode === 'sentence_completion' ? loadingFooter : undefined}
+          onPress={() => startDrill('sentence_completion')}
         />
         {phrasingLine ? (
           <AppText variant="caption" color={colors.textMuted} style={styles.phrasingLine}>
@@ -196,24 +200,13 @@ export function HomeScreen({ navigation }: Props) {
         <Card
           icon="layers"
           title="Explore practice"
-          subtitle="Conversation prep, curveballs & more."
+          subtitle="Conversation rehearsal, curveballs & more."
           onPress={() => {
             logEvent('home_card_tapped', { card: 'practice_library' });
             navigation.navigate('Practice');
           }}
         />
       </View>
-
-      <Button
-        label="Ad-hoc practice"
-        variant="secondary"
-        icon="mic"
-        onPress={() => {
-          logEvent('home_card_tapped', { card: 'adhoc' });
-          navigation.navigate('ModePicker');
-        }}
-        style={styles.adhoc}
-      />
     </Screen>
   );
 }
@@ -246,33 +239,12 @@ const makeStyles = () => StyleSheet.create({
     flex: 1,
     paddingRight: spacing.md,
   },
-  warmupDoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  cardDim: {
-    opacity: 0.65,
-  },
   streakChip: {
     backgroundColor: colors.surface,
     ...shadows.card,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-  },
-  todayDots: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  todayDot: {
-    flex: 1,
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceAlt,
-  },
-  todayDotOn: {
-    backgroundColor: colors.amber,
   },
   nudge: {
     marginBottom: spacing.lg,
@@ -287,14 +259,20 @@ const makeStyles = () => StyleSheet.create({
     marginBottom: spacing.lg,
     gap: spacing.xs,
   },
+  lengthRow: {
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
   cards: {
     gap: spacing.md,
+  },
+  loadingFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   phrasingLine: {
     marginTop: -spacing.xs,
     paddingHorizontal: spacing.xs,
-  },
-  adhoc: {
-    marginTop: spacing.xl,
   },
 });

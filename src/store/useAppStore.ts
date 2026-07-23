@@ -167,6 +167,8 @@ interface AppState {
   isSubscribed: boolean;
 
   countdownSeconds: number;
+  // Remembered drill length for Home's one-tap drills (Quick 3 / Standard 5).
+  preferredDrillLength: SessionLength;
   ttsEnabled: boolean;
   dailyReminderTime: string | null;
   themePreference: ThemePreference;
@@ -226,6 +228,7 @@ interface AppState {
   completeOnboarding: () => void;
   setSubscribed: (value: boolean) => void;
   setCountdownSeconds: (seconds: number) => void;
+  setPreferredDrillLength: (length: SessionLength) => void;
   toggleTts: () => void;
   setDailyReminderTime: (time: string | null) => void;
   setThemePreference: (preference: ThemePreference) => void;
@@ -272,6 +275,7 @@ export const useAppStore = create<AppState>()(
       isSubscribed: false,
 
       countdownSeconds: 3,
+      preferredDrillLength: 'quick',
       ttsEnabled: false,
       dailyReminderTime: null,
       themePreference: 'system',
@@ -340,6 +344,7 @@ export const useAppStore = create<AppState>()(
       setSubscribed: (value) => set({ isSubscribed: value }),
       setCountdownSeconds: (seconds) =>
         set({ countdownSeconds: Math.min(5, Math.max(2, seconds)) }),
+      setPreferredDrillLength: (length) => set({ preferredDrillLength: length }),
       toggleTts: () => set((s) => ({ ttsEnabled: !s.ttsEnabled })),
       setDailyReminderTime: (time) => set({ dailyReminderTime: time }),
       setThemePreference: (preference) => set({ themePreference: preference }),
@@ -616,6 +621,7 @@ export const useAppStore = create<AppState>()(
         languages: s.languages,
         isSubscribed: s.isSubscribed,
         countdownSeconds: s.countdownSeconds,
+        preferredDrillLength: s.preferredDrillLength,
         ttsEnabled: s.ttsEnabled,
         dailyReminderTime: s.dailyReminderTime,
         themePreference: s.themePreference,

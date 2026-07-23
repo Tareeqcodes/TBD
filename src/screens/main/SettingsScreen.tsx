@@ -178,16 +178,16 @@ export function SettingsScreen() {
         {!handsFreeModeEnabled ? (
           <View style={styles.subRow}>
             <View style={styles.featureText}>
-              <AppText variant="label">Read prompts aloud</AppText>
+              <AppText variant="label">Read cues aloud</AppText>
               {/* <AppText variant="caption" color={colors.textFaint} style={styles.featureSub}>
-                Hear each prompt spoken before you answer
+                Hear each cue before you answer
               </AppText> */}
             </View>
             <Switch
               value={ttsEnabled}
               onValueChange={toggleTts}
               trackColor={switchTrack}
-              accessibilityLabel="Read prompts aloud"
+              accessibilityLabel="Read cues aloud"
             />
           </View>
         ) : null}

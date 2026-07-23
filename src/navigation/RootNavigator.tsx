@@ -6,7 +6,6 @@ import { entitled } from '../config/features';
 import { OnboardingNavigator } from './OnboardingNavigator';
 import { MainTabs } from './MainTabs';
 import {
-  ModePickerScreen,
   DrillSessionScreen,
   FeedbackScreen,
   SessionSummaryScreen,
@@ -63,11 +62,6 @@ export function RootNavigator() {
         <Stack.Group>
           <Stack.Screen name="Main" component={MainTabs} />
 
-          <Stack.Screen
-            name="ModePicker"
-            component={ModePickerScreen}
-            options={darkHeader}
-          />
           <Stack.Screen
             name="DrillSession"
             component={DrillSessionScreen}

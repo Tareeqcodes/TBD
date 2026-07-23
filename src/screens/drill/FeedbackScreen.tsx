@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Speech from 'expo-speech';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   setAudioModeAsync,
@@ -9,7 +8,6 @@ import {
 } from 'expo-audio';
 import { Screen, AppText, Button, Tag, Icon } from '../../components';
 import { colors, fonts, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
-import { speechTag } from '../../constants/languages';
 import { speak, stopSpeech } from '../../services/speech';
 import { useAppStore } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
@@ -80,6 +78,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
     coachCategory,
     ritual,
     customPrompts,
+    sessionSeed,
   } = route.params;
   const isLast = promptIndex + 1 >= totalPrompts;
   const isSubscribed = useAppStore((s) => s.isSubscribed);
@@ -147,6 +146,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
       coachCategory,
       ritual,
       customPrompts,
+      sessionSeed,
     });
   const goNext = () => {
     if (isLast) navigation.replace('SessionSummary', { mode, repsCompleted: totalPrompts });
@@ -158,6 +158,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
         customPrompts,
         sessionLength,
         promptIndex: promptIndex + 1,
+        sessionSeed,
       });
   };
 
@@ -185,22 +186,16 @@ export function FeedbackScreen({ route, navigation }: Props) {
         : '';
 
     if (note) {
-      try {
-        Speech.stop();
-        Speech.speak(note, {
-          rate: 0.98,
-          language: speechTag(feedbackLang),
-          onDone: () => {
-            scheduleAdvance(1500);
-          },
-          onError: () => {
-            scheduleAdvance(3000);
-          },
-        });
-        scheduleAdvance(12000); // safety: advance even if no TTS callback fires
-      } catch {
-        scheduleAdvance(3000);
-      }
+      // Route through the voice seam (premium Cartesia → device fallback), same
+      // as the "Hear it" button — not raw expo-speech (which was always robotic).
+      stopSpeech();
+      void speak(note, {
+        language: feedbackLang,
+        onDone: () => {
+          scheduleAdvance(1500);
+        },
+      });
+      scheduleAdvance(12000); // safety: advance even if no TTS callback fires
     } else {
       scheduleAdvance(3000);
     }
@@ -208,7 +203,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
     return () => {
       cancelled = true;
       timers.forEach(clearTimeout);
-      Speech.stop();
+      stopSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handsFree, state.kind]);
@@ -253,9 +248,9 @@ export function FeedbackScreen({ route, navigation }: Props) {
 
       <View style={styles.footer}>
         {audioUri ? (
-          <Button label="Try this prompt again" icon="rotate-ccw" variant="secondary" onPress={tryAgain} />
+          <Button label="Try this one again" icon="rotate-ccw" variant="secondary" onPress={tryAgain} />
         ) : null}
-        <Button label={isLast ? 'Finish session' : 'Next prompt'} onPress={goNext} />
+        <Button label={isLast ? 'Finish session' : 'Next cue'} onPress={goNext} />
       </View>
     </Screen>
   );
