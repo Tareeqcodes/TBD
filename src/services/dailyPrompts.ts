@@ -56,9 +56,22 @@ export async function ensureDailyPrompts(): Promise<string[]> {
   return fallback;
 }
 
-// Fresh AI-generated prompts for a drill session, mode-aware (speed_round vs
-// sentence_completion). Falls back to the shuffled seed pool when offline, on
-// error, or if generation is slow — so a drill ALWAYS starts promptly.
+// Pre-generate the premium-voice audio for a session's cues so the drill's
+// read-aloud is instant AND reliably premium — fresh AI cues are otherwise a
+// cache miss every time, so speak() would fetch live during the countdown and
+// often fall back to the robotic device voice. Called when a drill actually
+// starts (for the chosen mode only). No-op unless the user reads cues aloud and
+// premium voice is available.
+export function warmCueAudio(cues: string[]): void {
+  const s = useAppStore.getState();
+  if (!s.ttsEnabled && !s.handsFreeModeEnabled) return;
+  void prefetch(cues, { language: getActiveLanguage() });
+}
+
+// Fresh AI-generated cues for a drill session, mode-aware (speed_round vs
+// sentence_completion). Text only — call warmCueAudio() separately when the
+// drill starts. Falls back to the shuffled seed pool when offline, on error, or
+// if generation is slow, so a drill ALWAYS starts promptly.
 export async function fetchSessionPrompts(mode: DrillMode, count: number): Promise<string[]> {
   const pool = shuffle(promptTexts(getActiveLanguage(), mode)).slice(0, count);
   if (!isAppwriteConfigured) return pool;

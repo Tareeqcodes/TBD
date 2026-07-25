@@ -119,3 +119,15 @@ A scenario pill, a **scrolling chat**: partner bubbles (left, surface), your bub
 5. **Onboarding polish** — is the 6-step flow the right shape, and does it sell the "sound natural" value fast enough?
 
 **Constraints:** React Native (Expo). Prefer no heavy custom-native dependencies. A custom font + an icon set (e.g. Lucide/Phosphor) + subtle motion are all fair game.
+
+
+
+
+
+
+When you DO need a fresh APK
+If you change anything native (permissions, native module, icon/name, config plugin) or you just want a clean installer with everything baked in:
+
+
+eas build -p android --profile preview
+

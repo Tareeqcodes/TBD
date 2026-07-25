@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -8,7 +8,7 @@ import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
 import { homePhrasingMessage } from '../../lib/phrasingMemory';
-import { fetchSessionPrompts } from '../../services/dailyPrompts';
+import { fetchSessionPrompts, warmCueAudio } from '../../services/dailyPrompts';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
 import { PROMPTS_PER_SESSION, type PromptCategory } from '../../constants/prompts';
@@ -60,23 +60,53 @@ export function HomeScreen({ navigation }: Props) {
   const setPreferredDrillLength = useAppStore((s) => s.setPreferredDrillLength);
 
   const [loadingMode, setLoadingMode] = useState<DrillMode | null>(null);
+  // Cue text pre-generated in the background so the tap is instant, keyed by
+  // mode+length. Warmed on mount / length change, consumed on start, re-warmed.
+  const warmedRef = useRef<Record<string, string[]>>({});
 
   useEffect(() => {
     pruneOrphanRecordings();
   }, []);
 
+  const warm = useCallback(
+    (mode: DrillMode) => {
+      const key = `${mode}-${length}`;
+      if (warmedRef.current[key]) return;
+      fetchSessionPrompts(mode, PROMPTS_PER_SESSION[length])
+        .then((cues) => {
+          warmedRef.current[key] = cues;
+        })
+        .catch(() => {});
+    },
+    [length]
+  );
+
+  // Pre-warm both drills' cues for the current length (cheap; makes the tap feel
+  // instant). Re-runs when the length changes.
+  useEffect(() => {
+    warm('speed_round');
+    warm('sentence_completion');
+  }, [warm]);
+
   const today = new Date().toISOString().slice(0, 10);
   const atRisk = streak.current > 0 && streak.lastActiveDate !== today;
 
-  // Tapping a drill fetches fresh AI prompts for that mode (pool fallback), then
-  // starts the session. Brief loading state keeps the tap responsive.
+  // Use pre-warmed cues when ready (instant); otherwise fetch with a brief
+  // loader. Then warm the premium-voice AUDIO for the chosen mode and go.
   const startDrill = async (mode: DrillMode) => {
     if (loadingMode) return;
-    setLoadingMode(mode);
     logEvent('home_card_tapped', { card: mode });
-    const prompts = await fetchSessionPrompts(mode, PROMPTS_PER_SESSION[length]);
-    setLoadingMode(null);
-    navigation.navigate('DrillSession', { mode, sessionLength: length, customPrompts: prompts });
+    const key = `${mode}-${length}`;
+    let cues = warmedRef.current[key];
+    if (!cues) {
+      setLoadingMode(mode);
+      cues = await fetchSessionPrompts(mode, PROMPTS_PER_SESSION[length]);
+      setLoadingMode(null);
+    }
+    delete warmedRef.current[key];
+    warmCueAudio(cues);
+    navigation.navigate('DrillSession', { mode, sessionLength: length, customPrompts: cues });
+    warm(mode); // refill for next time
   };
 
   const loadingFooter = (

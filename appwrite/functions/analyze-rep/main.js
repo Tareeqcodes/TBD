@@ -461,7 +461,9 @@ async function suggestPrompts(count, style, language) {
   // Be explicit so the prompts come back IN the target language.
   const langDirective = language === 'es' ? `\n\nWrite every prompt entirely in ${lang.name}.` : '';
   const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
+    // Cue generation is a light task — Haiku is much faster (snappier drill
+    // start) and cheaper, with no quality loss for short speaking prompts.
+    model: 'claude-haiku-4-5-20251001',
     max_tokens: 700,
     system: `${template}${langDirective}\n\nReturn only the JSON.`,
     output_config: {

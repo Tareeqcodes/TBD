@@ -198,18 +198,6 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     );
   }
 
-  // --- Preparing --------------------------------------------------------
-  if (phase === 'requesting') {
-    return (
-      <Screen center>
-        <ActivityIndicator color={colors.accent} />
-        <AppText variant="caption" color={colors.textMuted} style={styles.preparing}>
-          Getting the mic ready…
-        </AppText>
-      </Screen>
-    );
-  }
-
   const isRecording = phase === 'recording';
   const progress = Math.min(1, elapsedMs / (maxRecordingSeconds * 1000));
 
@@ -239,7 +227,16 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         ) : null}
       </View>
 
-      {phase === 'countdown' ? (
+      {phase === 'requesting' ? (
+        // Cue is already visible above while the mic prepares — so read-aloud
+        // never fires before the cue is on screen.
+        <View style={styles.stage}>
+          <ActivityIndicator color={colors.accent} />
+          <AppText variant="caption" color={colors.textFaint} center style={styles.preparing}>
+            Getting the mic ready…
+          </AppText>
+        </View>
+      ) : phase === 'countdown' ? (
         <View style={styles.stage}>
           <View style={styles.ring}>
             <AppText variant="display" color={colors.text} mono>
