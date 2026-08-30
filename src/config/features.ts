@@ -17,7 +17,7 @@ const isExpoGo = Constants.executionEnvironment === 'storeClient';
 // ► TO RESTORE PRO GATING before shipping: set DEV_UNLOCK_ALL back to false.
 //   (With it false, UNLOCK_ALL falls back to `isExpoGo` — the shipping default:
 //    unlocked only inside Expo Go, gated in every real build.)
-const DEV_UNLOCK_ALL = true;
+const DEV_UNLOCK_ALL = false;
 
 export const UNLOCK_ALL = DEV_UNLOCK_ALL || isExpoGo;
 

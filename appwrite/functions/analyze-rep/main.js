@@ -134,7 +134,7 @@ export default async ({ req, res, log, error }) => {
       const room = `rehearsal_${crypto.randomUUID()}`;
       const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
         identity,
-        ttl: process.env.LIVE_TOKEN_TTL || '10m',
+        ttl: process.env.LIVE_TOKEN_TTL || ' ',
         metadata: JSON.stringify({ scenario, language: tokenLang }),
       });
       at.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true });
