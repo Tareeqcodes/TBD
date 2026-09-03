@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button } from '../../components';
+import { Screen, AppText, Button, Icon } from '../../components';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import { fetchCurveballs } from '../../services/dailyPrompts';
 import type { RootStackParamList } from '../../navigation/types';
@@ -30,23 +30,31 @@ export function EveningReviewScreen({ navigation }: Props) {
   return (
     <Screen>
       <View style={styles.body}>
-        <AppText variant="display" center>
-          🌙
-        </AppText>
+        <View style={styles.badge}>
+          <AppText variant="display">🌙</AppText>
+        </View>
         <AppText variant="title" center>
           Evening Review
         </AppText>
         <AppText variant="body" color={colors.textMuted} center style={styles.sub}>
-          Someone throws you a curveball — a disagreement, a topic change, a tricky
-          question — and you respond on the spot. Trains thinking on your feet and
-          keeping it natural under pressure.
+          Someone throws you a curveball — a disagreement, a sudden topic change, a tricky
+          question — and you answer on the spot. It trains thinking on your feet and staying
+          natural under pressure.
         </AppText>
+
         <View style={styles.example}>
-          <AppText variant="caption" color={colors.textMuted}>
-            FOR EXAMPLE
+          <AppText variant="overline" color={colors.textMuted}>
+            A CURVEBALL LOOKS LIKE
           </AppText>
           <AppText variant="body" style={styles.exampleText}>
             "Your boss says: 'I don't think you're ready for this.' — respond."
+          </AppText>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Icon name="zap" size={13} color={colors.textFaint} />
+          <AppText variant="caption" color={colors.textFaint}>
+            5 curveballs · ~20s each · spoken feedback after
           </AppText>
         </View>
       </View>
@@ -63,30 +71,50 @@ export function EveningReviewScreen({ navigation }: Props) {
   );
 }
 
-const makeStyles = () => StyleSheet.create({
-  body: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: spacing.md,
-  },
-  sub: {
-    maxWidth: 320,
-    alignSelf: 'center',
-    lineHeight: 22,
-  },
-  example: {
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    marginTop: spacing.md,
-    gap: spacing.xs,
-  },
-  exampleText: {
-    lineHeight: 22,
-  },
-  footer: {
-    alignSelf: 'stretch',
-    gap: spacing.sm,
-  },
-});
+const makeStyles = () =>
+  StyleSheet.create({
+    body: {
+      flex: 1,
+      justifyContent: 'center',
+      gap: spacing.md,
+    },
+    badge: {
+      alignSelf: 'center',
+      width: 88,
+      height: 88,
+      borderRadius: radius.card,
+      backgroundColor: colors.surfaceAlt,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.xs,
+    },
+    sub: {
+      maxWidth: 340,
+      alignSelf: 'center',
+      lineHeight: 22,
+    },
+    example: {
+      backgroundColor: colors.surface,
+      ...shadows.card,
+      borderRadius: radius.card,
+      borderLeftWidth: 3,
+      borderLeftColor: colors.accent,
+      padding: spacing.lg,
+      marginTop: spacing.md,
+      gap: spacing.xs,
+    },
+    exampleText: {
+      lineHeight: 22,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      marginTop: spacing.xs,
+    },
+    footer: {
+      alignSelf: 'stretch',
+      gap: spacing.sm,
+    },
+  });

@@ -3,9 +3,8 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Card, Chip, SectionHeader } from '../../components';
+import { Screen, AppText, Button, Card, Chip, type IconName } from '../../components';
 import { colors, radius, spacing, typography, useThemedStyles } from '../../theme';
-import { PRACTICE_SCENARIOS } from '../../constants/scenarios';
 import { logEvent } from '../../services/analytics';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 
@@ -14,17 +13,22 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
+// A few evocative starters that seed the input (kept short on purpose — the real
+// power is describing your own upcoming conversation).
+const EXAMPLES: { label: string; seed: string; icon: IconName }[] = [
+  { label: 'Job interview', seed: 'Job interview', icon: 'briefcase' },
+  { label: 'Tough feedback', seed: 'Giving difficult feedback to a coworker', icon: 'message-square' },
+  { label: 'Meeting the parents', seed: "Meeting my partner's parents", icon: 'users' },
+];
+
 let styles: ReturnType<typeof makeStyles>;
 
-// Intent-first practice: you describe the real conversation you're nervous about
-// ("Salary review with my manager on Friday") and we prep + rehearse THAT — not a
-// generic category. The old scenario cards live on as example chips that seed the
-// input. The free-text prep flow already existed on LiveConversationPrep; this
-// makes it the primary surface.
+// Intent-first practice: describe the real conversation you're nervous about and
+// we prep + rehearse THAT. Examples just seed the input; Evening Review is the
+// separate on-the-spot curveball drill.
 export function PracticeLibraryScreen({ navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const [situation, setSituation] = useState('');
-
   const seed = situation.trim();
 
   const prep = (text: string, source: string) => {
@@ -41,9 +45,11 @@ export function PracticeLibraryScreen({ navigation }: Props) {
 
   return (
     <Screen scroll>
-      <AppText variant="largeTitle">What are you{'\n'}rehearsing?</AppText>
+      <AppText variant="largeTitle" style={styles.title}>
+        What are you rehearsing?
+      </AppText>
       <AppText variant="body" color={colors.textMuted} style={styles.subtitle}>
-        Describe a conversation coming up — get a cheat sheet, then rehearse it out loud.
+        Describe a real conversation coming up get a quick cheat sheet, then rehearse it out loud.
       </AppText>
 
       <TextInput
@@ -65,53 +71,67 @@ export function PracticeLibraryScreen({ navigation }: Props) {
         style={styles.cta}
       />
 
-      <SectionHeader>OR START FROM AN EXAMPLE</SectionHeader>
+      <AppText variant="overline" color={colors.textMuted} style={styles.tryLabel}>
+        NEED AN IDEA?
+      </AppText>
       <View style={styles.chips}>
-        {PRACTICE_SCENARIOS.map((s) => (
-          <Chip key={s.title} label={s.title} icon={s.icon} onPress={() => setSituation(s.seed)} />
+        {EXAMPLES.map((e) => (
+          <Chip key={e.label} label={e.label} icon={e.icon} onPress={() => setSituation(e.seed)} />
         ))}
       </View>
 
-      <SectionHeader>EVENING REVIEW</SectionHeader>
-      <View style={styles.group}>
-        <Card
-          icon="zap"
-          title="Curveball Practice"
-          subtitle="Respond to unexpected challenges on the spot."
-          onPress={openReview}
-        />
-      </View>
+      <View style={styles.divider} />
+
+      <AppText variant="overline" color={colors.textMuted} style={styles.tryLabel}>
+        ON-THE-SPOT PRACTICE
+      </AppText>
+      <Card
+        icon="zap"
+        title="Curveball Practice"
+        subtitle="React to surprise challenges  think on your feet and stay natural under pressure."
+        onPress={openReview}
+      />
     </Screen>
   );
 }
 
 const makeStyles = () =>
   StyleSheet.create({
+    title: {
+      marginTop: spacing.sm,
+    },
     subtitle: {
       marginTop: spacing.xs,
+      lineHeight: 22,
     },
     input: {
       ...typography.body,
       color: colors.text,
       backgroundColor: colors.surface,
-      borderRadius: radius.md,
+      borderRadius: radius.card,
       borderWidth: 1,
       borderColor: colors.border,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
       marginTop: spacing.lg,
-      minHeight: 72,
+      minHeight: 84,
       textAlignVertical: 'top',
     },
     cta: {
       marginTop: spacing.md,
+    },
+    tryLabel: {
+      marginTop: spacing.xl,
+      marginBottom: spacing.sm,
     },
     chips: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: spacing.sm,
     },
-    group: {
-      gap: spacing.md,
+    divider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginTop: spacing.xl,
     },
   });

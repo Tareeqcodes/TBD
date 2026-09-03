@@ -21,3 +21,23 @@ export async function ensureSession(): Promise<string | null> {
     }
   }
 }
+
+/**
+ * End the current (anonymous) session and start a fresh one — a brand-new
+ * userId. Used by "Delete my data" so the wiped device gets a clean identity.
+ * Best-effort; returns the new userId or null.
+ */
+export async function resetSession(): Promise<string | null> {
+  if (!isAppwriteConfigured) return null;
+  try {
+    await account.deleteSession('current');
+  } catch {
+    // no active session — ignore
+  }
+  try {
+    const session = await account.createAnonymousSession();
+    return session.userId;
+  } catch {
+    return null;
+  }
+}

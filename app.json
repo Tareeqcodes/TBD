@@ -22,9 +22,7 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ]
     },
     "web": {
@@ -49,7 +47,7 @@
       "appwriteAudioBucketId": "6a93090e003c86e87e98",
       "appwriteAnalyzeFunctionId": "6a93090e003c86e87e98",
       "appwriteTtsFunctionId": "6a9309ca002c726db68b",
-      "liveRehearsalEnabled": "true",
+      "liveRehearsalEnabled": "false",
       "appwriteProgressDatabaseId": "reflex",
       "appwriteProgressCollectionId": "progress",
       "appwriteEventsCollectionId": "events",

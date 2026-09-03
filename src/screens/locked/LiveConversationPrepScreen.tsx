@@ -10,6 +10,11 @@ import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LiveConversationPrep'>;
 
+// Real-time live call (LiveKit) is hidden for v1 — it needs an always-on agent
+// worker that isn't hosted yet (without it, a call joins an empty room). Flip to
+// true once the worker is deployed. The turn-based "Rehearse" below works today.
+const LIVE_CALL_ENABLED = false;
+
 let styles: ReturnType<typeof makeStyles>;
 
 // Focused prep detail. Reached from the Practice library with a preset scenario
@@ -67,7 +72,7 @@ export function LiveConversationPrepScreen({ route, navigation }: Props) {
       ) : (
         <>
           <AppText variant="body" color={colors.textMuted} style={styles.intro}>
-            Describe what you're walking into and get a natural cheat sheet — then rehearse it
+            Describe what you're walking into and get a natural cheat sheet  then rehearse it
             out loud.
           </AppText>
           <TextInput
@@ -88,7 +93,7 @@ export function LiveConversationPrepScreen({ route, navigation }: Props) {
         </>
       )}
 
-      {scenario && entitled(isSubscribed, 'live_rehearsal') ? (
+      {LIVE_CALL_ENABLED && scenario && entitled(isSubscribed, 'live_rehearsal') ? (
         <Button
           label="Start live call (beta)"
           icon="phone-call"
@@ -99,7 +104,7 @@ export function LiveConversationPrepScreen({ route, navigation }: Props) {
 
       {scenario ? (
         <Button
-          label="Rehearse with a live coach"
+          label="Rehearse this conversation"
           icon="mic"
           variant="secondary"
           onPress={() => navigation.navigate('Rehearsal', { scenario })}

@@ -59,3 +59,13 @@ export async function pruneOrphanRecordings(): Promise<void> {
     // best-effort cleanup
   }
 }
+
+/** Delete EVERY saved recording (the "Delete my data" flow). Best-effort. */
+export async function clearAllRecordings(): Promise<void> {
+  if (!FileSystem.documentDirectory) return;
+  try {
+    await FileSystem.deleteAsync(DIR, { idempotent: true });
+  } catch {
+    // best-effort
+  }
+}

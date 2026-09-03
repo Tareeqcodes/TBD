@@ -400,7 +400,7 @@ async function gradeRep({ transcript, mode, promptText, language }) {
   ].join('\n');
 
   const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
+    model: 'claude-sonnet-5',
     max_tokens: 1024,
     system: systemPromptFor(language),
     // Naturalness/collocation judgment is subtler than the old classification —
@@ -495,7 +495,7 @@ async function suggestCheatsheet(scenario, language) {
   const langDirective =
     language === 'es' ? `\n\nWrite every starter, follow-up, and phrase entirely in ${lang.name}.` : '';
   const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
+    model: 'claude-sonnet-5',
     max_tokens: 900,
     system: `You prep a fluent ${lang.name} speaker for a real upcoming conversation. Given their scenario, produce a short, natural cheat sheet.
 
@@ -575,7 +575,7 @@ For your opening line, coach_note and better are "".${langRules}
 Return only the JSON.`;
 
   const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
+    model: 'claude-sonnet-5',
     max_tokens: 512,
     system,
     output_config: { effort: 'low', format: { type: 'json_schema', schema: CONVERSE_SCHEMA } },
@@ -638,7 +638,7 @@ Given the user's lines (numbered), produce:
 
 Return only the JSON.`;
   const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
+    model: 'claude-sonnet-5',
     max_tokens: 1024,
     system,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: DEBRIEF_SCHEMA } },

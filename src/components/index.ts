@@ -12,4 +12,5 @@ export { ProgressBar } from './ProgressBar';
 export { Chip } from './Chip';
 export { Stepper } from './Stepper';
 export { ToastProvider, useToast } from './Toast';
+export { ErrorBoundary } from './ErrorBoundary';
 export { MilestoneModal } from './MilestoneModal';

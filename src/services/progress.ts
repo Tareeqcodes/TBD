@@ -1,4 +1,4 @@
-import { Permission, Role } from 'react-native-appwrite';
+import { Permission, Query, Role } from 'react-native-appwrite';
 import { databases } from '../lib/appwrite';
 import { appwriteConfig, isProgressSyncConfigured } from '../config/env';
 import {
@@ -150,6 +150,38 @@ function mergeLang(a: LangProgressSnapshot, b: LangProgressSnapshot): LangProgre
 }
 
 /** Merge so neither offline-local nor cloud progress is ever lost. */
+/**
+ * Delete the user's cloud data: the progress doc (id = userId) plus any
+ * server-captured phrasing rows. Best-effort — never throws (used by the
+ * "Delete my data" flow, which also wipes local state + recordings).
+ */
+export async function deleteCloudData(userId: string): Promise<void> {
+  if (!userId) return;
+  try {
+    await databases.deleteDocument(DB, COL, userId);
+  } catch {
+    // no doc yet / sync not configured — ignore
+  }
+  const phrasingCol = appwriteConfig.phrasingCollectionId;
+  if (phrasingCol) {
+    try {
+      const res = await databases.listDocuments(DB, phrasingCol, [
+        Query.equal('userId', userId),
+        Query.limit(100),
+      ]);
+      for (const d of res.documents) {
+        try {
+          await databases.deleteDocument(DB, phrasingCol, d.$id);
+        } catch {
+          // ignore individual failures
+        }
+      }
+    } catch {
+      // collection not configured / no rows — ignore
+    }
+  }
+}
+
 export function mergeProgress(local: ProgressSnapshot, cloud: ProgressSnapshot): ProgressSnapshot {
   const localDate = local.streak.lastActiveDate ?? '';
   const cloudDate = cloud.streak.lastActiveDate ?? '';

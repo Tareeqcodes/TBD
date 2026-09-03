@@ -8,3 +8,8 @@ export const APP_SCHEME = 'reflex';
 // page (the future Lemon Squeezy / web work) so non-installed recipients can
 // see the challenge and install.
 export const INSTALL_URL = 'https://example.com/get-reflex';
+
+// Legal pages. ⚠️ REPLACE these with your hosted URLs before launch — Google Play
+// requires a reachable privacy policy for mic apps. Draft: docs/PRIVACY_POLICY.md.
+export const PRIVACY_URL = 'https://reflex-learn-privacy.vercel.app/privacy.html';
+export const TERMS_URL = 'https://reflex-learn-privacy.vercel.app/terms.html';

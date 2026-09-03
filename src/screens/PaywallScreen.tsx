@@ -19,7 +19,7 @@ const BENEFITS = [
   'Unlimited speaking reps + AI naturalness coaching',
   'Live rehearsal coach for real conversations',
   'Evening Review curveballs + before/after voice',
-  'Every language — English, Spanish & more',
+  'Every language   English, Spanish & more',
 ];
 
 // Static fallback copy when live store prices aren't available (Expo Go / before
@@ -122,7 +122,7 @@ export function PaywallScreen({ route, navigation }: Props) {
 
         {!purchasesSupported ? (
           <AppText variant="caption" color={colors.textFaint} center style={styles.devNote}>
-            Store purchases run in a dev/production build — this is a dev bypass.
+            Store purchases run in a dev/production build  this is a dev bypass.
           </AppText>
         ) : null}
       </View>

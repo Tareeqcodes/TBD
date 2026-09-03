@@ -20,7 +20,7 @@ import { syncDailyReminder, configureNotifications } from './src/services/notifi
 import { initPurchases } from './src/services/purchases';
 import { logEvent } from './src/services/analytics';
 import { ThemeProvider, useTheme } from './src/theme';
-import { ToastProvider } from './src/components';
+import { ToastProvider, ErrorBoundary } from './src/components';
 
 // Show reminders even if the app is foregrounded (no-op under Expo Go).
 configureNotifications();
@@ -115,9 +115,11 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <ToastProvider>
-          <ThemedRoot ready={hydrated && fontsLoaded} />
-        </ToastProvider>
+        <ErrorBoundary>
+          <ToastProvider>
+            <ThemedRoot ready={hydrated && fontsLoaded} />
+          </ToastProvider>
+        </ErrorBoundary>
       </ThemeProvider>
     </SafeAreaProvider>
   );

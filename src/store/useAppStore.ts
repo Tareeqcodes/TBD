@@ -250,6 +250,8 @@ interface AppState {
   consumeCoachTip: () => string | null;
 
   resetOnboarding: () => void; // dev helper
+  /** Wipe ALL local data back to a fresh-install state (for "Delete my data"). */
+  deleteAllData: () => void;
 }
 
 const FREE_REPS_PER_DAY = 5;
@@ -575,6 +577,47 @@ export const useAppStore = create<AppState>()(
           track: null,
           focus: null,
           isSignedIn: false,
+          demoRep: null,
+        }),
+
+      // Full wipe → fresh-install state. Local half of "Delete my data" (the
+      // cloud docs, recordings, and session are cleared by the caller).
+      deleteAllData: () =>
+        set({
+          hasCompletedOnboarding: false,
+          track: null,
+          focus: null,
+          isSignedIn: false,
+          userId: null,
+          activeLanguage: 'en',
+          languages: ['en'],
+          isSubscribed: false,
+          countdownSeconds: 3,
+          preferredDrillLength: 'quick',
+          ttsEnabled: false,
+          dailyReminderTime: null,
+          themePreference: 'system',
+          handsFreeModeEnabled: false,
+          streak: initialStreak,
+          activeDays: [],
+          xp: 0,
+          badges: [],
+          quickReps: 0,
+          cleanFillerStreak: 0,
+          cleanNaturalnessStreak: 0,
+          totalReps: 0,
+          lastRecapSeenDays: 0,
+          byLang: { en: emptyLangProgress(), es: emptyLangProgress() },
+          lastTipShownReps: 0,
+          phrasings: [],
+          combo: 0,
+          sessionXp: 0,
+          sessionScores: [],
+          sessionReflexes: [],
+          sessionNaturalness: [],
+          sessionIssues: 0,
+          sessionCleanNatMilestone: null,
+          sessionPhrasingChanges: [],
           demoRep: null,
         }),
     }),

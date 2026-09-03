@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   LayoutAnimation,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,14 +12,18 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Screen, AppText, SegmentedControl, Icon, type IconName } from '../../components';
+import { Screen, AppText, SegmentedControl, Icon, useToast, type IconName } from '../../components';
 import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
 import Constants from 'expo-constants';
 import { useAppStore, type Language, type ThemePreference } from '../../store/useAppStore';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
-import { APP_NAME, APP_TAGLINE } from '../../constants/brand';
+import { APP_NAME, PRIVACY_URL, TERMS_URL } from '../../constants/brand';
 import { entitled } from '../../config/features';
 import { syncDailyReminder } from '../../services/notifications';
+import { restore } from '../../services/purchases';
+import { deleteCloudData } from '../../services/progress';
+import { clearAllRecordings } from '../../services/audioRetention';
+import { resetSession } from '../../services/session';
 import type { RootStackParamList } from '../../navigation/types';
 
 // Enable smooth expand/collapse (the nested TTS row) on Android too.
@@ -70,6 +76,12 @@ export function SettingsScreen() {
   const setThemePreference = useAppStore((s) => s.setThemePreference);
   const handsFreeModeEnabled = useAppStore((s) => s.handsFreeModeEnabled);
   const setHandsFreeMode = useAppStore((s) => s.setHandsFreeMode);
+  const userId = useAppStore((s) => s.userId);
+  const resetOnboarding = useAppStore((s) => s.resetOnboarding);
+  const deleteAllData = useAppStore((s) => s.deleteAllData);
+  const setUserId = useAppStore((s) => s.setUserId);
+  const showToast = useToast();
+  const [busy, setBusy] = useState(false);
 
   // The working time; remembered locally so toggling the reminder off and back
   // on restores the last-picked time instead of resetting to the default.
@@ -104,6 +116,49 @@ export function SettingsScreen() {
       : [...languages, lng];
     if (next.length === 0) return; // always keep at least one
     setLanguages(LANGUAGE_ORDER.filter((l) => next.includes(l)));
+  };
+
+  const onRestore = async () => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await restore();
+    setBusy(false);
+    showToast(ok ? 'Purchases restored.' : 'No active subscription found.');
+  };
+
+  const onReplayIntro = () => {
+    Alert.alert(
+      'Replay the intro?',
+      'Shows the welcome walkthrough again. Your progress is kept.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Replay', onPress: () => resetOnboarding() },
+      ]
+    );
+  };
+
+  const onDeleteData = () => {
+    Alert.alert(
+      'Delete my data?',
+      "This permanently deletes your streak, recordings, and phrasebook — on this device and our servers. Your subscription is managed by Google Play and isn't affected. This can't be undone.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            if (busy) return;
+            setBusy(true);
+            const uid = userId;
+            if (uid) await deleteCloudData(uid);
+            await clearAllRecordings();
+            const newId = await resetSession();
+            deleteAllData(); // wipes local + returns the app to onboarding
+            setUserId(newId);
+          },
+        },
+      ]
+    );
   };
 
   return (
@@ -220,9 +275,9 @@ export function SettingsScreen() {
           </View>
           <View style={styles.featureText}>
             <AppText variant="heading">Daily Reminder</AppText>
-            {/* <AppText variant="caption" color={colors.textMuted} style={styles.featureSub}>
+            <AppText variant="caption" color={colors.textMuted} style={styles.featureSub}>
               A daily nudge keeps your streak alive
-            </AppText> */}
+            </AppText>
           </View>
           <Switch
             value={reminderOn}
@@ -255,20 +310,20 @@ export function SettingsScreen() {
         ) : null}
       </View>
 
-      <View style={styles.about}>
-        <AppText variant="label" center>
-          {APP_NAME}
-        </AppText>
-        <AppText variant="caption" color={colors.textFaint} center>
-          {APP_TAGLINE}
-        </AppText>
-        <AppText variant="caption" color={colors.textFaint} center>
-          Version{' '}
-          <AppText variant="caption" color={colors.textFaint} mono>
-            {Constants.expoConfig?.version ?? '1.0.0'}
-          </AppText>
-        </AppText>
-      </View>
+      <Section label="ACCOUNT & DATA" icon="shield">
+        <LinkRow icon="refresh-cw" label="Restore purchases" onPress={onRestore} disabled={busy} />
+        
+        <View style={styles.rowDivider} />
+        <LinkRow icon="lock" label="Privacy Policy" onPress={() => Linking.openURL(PRIVACY_URL)} />
+        <View style={styles.rowDivider} />
+        <LinkRow icon="file-text" label="Terms of Service" onPress={() => Linking.openURL(TERMS_URL)} />
+        <View style={styles.rowDivider} />
+        <LinkRow icon="trash-2" label="Delete my data" onPress={onDeleteData} destructive />
+      </Section>
+
+      <AppText variant="caption" color={colors.textFaint} center style={styles.versionFooter}>
+        {APP_NAME} · v{Constants.expoConfig?.version ?? '1.0.0'}
+      </AppText>
     </Screen>
   );
 }
@@ -303,6 +358,42 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
       <AppText variant="body">{label}</AppText>
       {children}
     </View>
+  );
+}
+
+// A tappable settings row: leading icon · label · trailing chevron. `destructive`
+// tints it red (the only place red appears in Settings).
+function LinkRow({
+  icon,
+  label,
+  onPress,
+  destructive,
+  disabled,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const tint = destructive ? colors.record : colors.accent;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed, disabled && styles.rowDisabled]}
+    >
+      <View style={styles.linkLeft}>
+        <Icon name={icon} size={18} color={tint} />
+        <AppText variant="body" color={destructive ? colors.record : colors.text}>
+          {label}
+        </AppText>
+      </View>
+      <Icon name="chevron-right" size={18} color={colors.textFaint} />
+    </Pressable>
   );
 }
 
@@ -379,6 +470,21 @@ const makeStyles = () => StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
+  },
+  rowPressed: {
+    opacity: 0.6,
+  },
+  rowDisabled: {
+    opacity: 0.4,
+  },
+  linkLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
   },
   featureCard: {
     backgroundColor: colors.surface,
@@ -483,9 +589,8 @@ const makeStyles = () => StyleSheet.create({
   stepBtnPressed: {
     opacity: 0.6,
   },
-  about: {
-    marginTop: spacing.xxl,
-    gap: 2,
-    alignItems: 'center',
+  versionFooter: {
+    marginTop: spacing.xl,
+    marginBottom: spacing.sm,
   },
 });

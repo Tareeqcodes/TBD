@@ -80,7 +80,7 @@ export function ProgressScreen() {
         tricky.map((p) => <PhraseCard key={p.said} entry={p} recurring />)
       ) : (
         <AppText variant="caption" color={colors.textFaint}>
-          Nothing recurring yet — keep practicing.
+          Nothing recurring yet  keep practicing.
         </AppText>
       )}
     </Screen>
