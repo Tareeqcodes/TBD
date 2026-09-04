@@ -298,7 +298,7 @@ function ResultBody({
         <Notice
           tone={colors.accent}
           title="That's today's free reps"
-          body="Go unlimited to keep drilling and unlock your full coaching detail."
+          body="Come back tomorrow for more — or go unlimited to keep drilling now and unlock your full coaching detail."
         />
         <Button label="See options" onPress={onUpgrade} style={styles.upgradeBtn} />
       </View>
@@ -311,8 +311,8 @@ function ResultBody({
     return (
       <Notice
         tone={colors.text}
-        title="Analysis unavailable"
-        body={`Your playback is above. Error:\n\n${result.message}`}
+        title="Couldn't score this one"
+        body="This can happen on a shaky connection, give it another go."
       />
     );
   }

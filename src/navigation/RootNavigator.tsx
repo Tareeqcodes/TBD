@@ -2,7 +2,6 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useColors } from '../theme';
 import { useAppStore } from '../store/useAppStore';
-import { entitled } from '../config/features';
 import { OnboardingNavigator } from './OnboardingNavigator';
 import { MainTabs } from './MainTabs';
 import {
@@ -26,7 +25,6 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export function RootNavigator() {
   const colors = useColors();
   const hasCompletedOnboarding = useAppStore((s) => s.hasCompletedOnboarding);
-  const isSubscribed = useAppStore((s) => s.isSubscribed);
 
   // Shared options for the few screens that show a back-arrow header.
   const darkHeader = {
@@ -37,11 +35,10 @@ export function RootNavigator() {
     headerShadowVisible: false,
   } as const;
 
-  // Hard paywall: after the free onboarding demo, Pro is required to enter the
-  // app. Inert while UNLOCK_ALL=true (entitled() is always true), so dev/Expo Go
-  // is unaffected; flip UNLOCK_ALL=false in the production build to enforce it.
-  const needsPaywall = hasCompletedOnboarding && !entitled(isSubscribed);
-
+  // Freemium: after onboarding the user lands straight in the app and explores
+  // on the free tier (the analyze-rep backend caps free users per day). The
+  // paywall is now only reached by an explicit upgrade tap or a daily-cap hit —
+  // it presents as a skippable modal (see the Paywall route below).
   return (
     <Stack.Navigator
       screenOptions={{
@@ -51,13 +48,6 @@ export function RootNavigator() {
     >
       {!hasCompletedOnboarding ? (
         <Stack.Screen name="Onboarding" component={OnboardingNavigator} />
-      ) : needsPaywall ? (
-        <Stack.Screen
-          name="Paywall"
-          component={PaywallScreen}
-          initialParams={{ required: true }}
-          options={{ gestureEnabled: false }}
-        />
       ) : (
         <Stack.Group>
           <Stack.Screen name="Main" component={MainTabs} />

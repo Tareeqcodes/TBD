@@ -1,4 +1,4 @@
-import Constants from 'expo-constants';
+ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { useAppStore } from '../store/useAppStore';
 
@@ -42,7 +42,39 @@ export interface PlanOption {
   id: string;
   period: 'monthly' | 'annual' | 'other';
   priceString: string; // localized, e.g. "$4.99"
+  freeTrialLabel?: string; // e.g. "7-day free trial" — only when the store reports an offer
   pkg: any; // the RevenueCat Package to purchase
+}
+
+// Turn a store billing period (unit + count) into "7-day free trial" style copy.
+// Weeks are normalized to days so a P1W trial reads as "7-day", matching the
+// common store-listing phrasing.
+function periodLabel(unit: string, value: number): string {
+  let u = (unit ?? '').toUpperCase();
+  let v = value;
+  if (u === 'WEEK') {
+    u = 'DAY';
+    v = value * 7;
+  }
+  const noun = u ? u.toLowerCase() : 'day';
+  return `${v}-${noun} free trial`;
+}
+
+// Best-effort read of a product's free-trial intro offer, handling both stores:
+// iOS exposes `product.introPrice` (price 0 = free trial); Android exposes it as
+// `product.defaultOption.freePhase.billingPeriod`. Returns undefined when there's
+// no trial (or the user isn't eligible, where the store reports it) so the paywall
+// never shows a trial promise it can't honor.
+function freeTrialLabelFor(product: any): string | undefined {
+  const intro = product?.introPrice;
+  if (intro && intro.price === 0 && intro.periodNumberOfUnits > 0) {
+    return periodLabel(intro.periodUnit, intro.periodNumberOfUnits);
+  }
+  const bp = product?.defaultOption?.freePhase?.billingPeriod;
+  if (bp && bp.value > 0) {
+    return periodLabel(bp.unit, bp.value);
+  }
+  return undefined;
 }
 
 let configured = false;
@@ -89,6 +121,7 @@ export async function getPlans(): Promise<PlanOption[]> {
       period:
         pkg.packageType === 'ANNUAL' ? 'annual' : pkg.packageType === 'MONTHLY' ? 'monthly' : 'other',
       priceString: pkg.product?.priceString ?? '',
+      freeTrialLabel: freeTrialLabelFor(pkg.product),
       pkg,
     }));
   } catch {

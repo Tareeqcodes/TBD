@@ -105,7 +105,7 @@ export function PaywallScreen({ route, navigation }: Props) {
               label="Annual"
               price={annual?.priceString ?? FALLBACK_ANNUAL}
               cadence="/year"
-              note="7-day free trial · best value"
+              note={annual?.freeTrialLabel ? `${annual.freeTrialLabel} · best value` : 'Best value'}
               highlighted
               disabled={busy}
               onPress={() => onPlan(annual)}
@@ -114,6 +114,7 @@ export function PaywallScreen({ route, navigation }: Props) {
               label="Monthly"
               price={monthly?.priceString ?? FALLBACK_MONTHLY}
               cadence="/month"
+              note={monthly?.freeTrialLabel}
               disabled={busy}
               onPress={() => onPlan(monthly)}
             />
