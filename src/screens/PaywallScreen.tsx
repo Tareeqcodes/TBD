@@ -24,7 +24,7 @@ const BENEFITS = [
 
 // Static fallback copy when live store prices aren't available (Expo Go / before
 // the RevenueCat key is set). Real prices come from the store offering.
-const FALLBACK_MONTHLY = '$4.99';
+const FALLBACK_MONTHLY = '$3.99';
 const FALLBACK_ANNUAL = '$39.99';
 
 let styles: ReturnType<typeof makeStyles>;

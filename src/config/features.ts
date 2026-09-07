@@ -6,15 +6,21 @@ const DEV_UNLOCK_ALL = false; // 🔒 LOCKED for shipping, true = UNLOCKED for d
 
 export const UNLOCK_ALL = DEV_UNLOCK_ALL || isExpoGo;
 
-/** Features intended to live behind the paywall later (free while UNLOCK_ALL). */
+/** Features that can live behind the paywall. */
 export type PaidFeature =
   | 'unlimited_reps'
   | 'before_after'
-  | 'deep_coaching'
   | 'premium_voice'
   | 'live_rehearsal';
 
-/** True if the user can access a paid feature (always true in dev). */
-export function entitled(isSubscribed: boolean, _feature?: PaidFeature): boolean {
-  return UNLOCK_ALL || isSubscribed;
+
+const FREE_FEATURES: Partial<Record<PaidFeature, true>> = {
+  premium_voice: true,
+};
+
+
+export function entitled(isSubscribed: boolean, feature?: PaidFeature): boolean {
+  if (UNLOCK_ALL) return true;
+  if (feature && FREE_FEATURES[feature]) return true;
+  return isSubscribed;
 }

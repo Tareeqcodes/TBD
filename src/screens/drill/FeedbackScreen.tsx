@@ -298,7 +298,7 @@ function ResultBody({
         <Notice
           tone={colors.accent}
           title="That's today's free reps"
-          body="Come back tomorrow for more — or go unlimited to keep drilling now and unlock your full coaching detail."
+          body="Come back tomorrow for more   or go unlimited to keep drilling now and unlock your full coaching detail."
         />
         <Button label="See options" onPress={onUpgrade} style={styles.upgradeBtn} />
       </View>
