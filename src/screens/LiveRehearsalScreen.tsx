@@ -16,7 +16,7 @@ import { naturalnessLabel } from '../lib/metrics';
 import { speak as speakAloud, stopSpeech } from '../services/speech';
 import { logEvent } from '../services/analytics';
 import { haptics } from '../lib/haptics';
-import { SILENCE_DBFS, STUCK_HINT_MS, MONITOR_INTERVAL_MS } from '../audio/config';
+import { SILENCE_DBFS, STUCK_HINT_MS, HINT_PREFETCH_MS, MONITOR_INTERVAL_MS } from '../audio/config';
 import { useAppStore } from '../store/useAppStore';
 import {
   openingLine,
@@ -26,7 +26,7 @@ import {
   type Debrief,
   type Difficulty,
 } from '../services/rehearsal';
-import { fetchCheatsheet, type Cheatsheet } from '../services/cheatsheet';
+import { fetchResponseHint } from '../services/responseHint';
 import { resolveSessionLength } from '../config/features';
 import { PROMPTS_PER_SESSION } from '../constants/prompts';
 import type { RootStackParamList } from '../navigation/types';
@@ -53,8 +53,8 @@ const INK = '#171512';
 // Recorder needs metering for the silence-detection hint below.
 const RECORD_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
 
-// Used for the stuck-hint pool only if the scenario's cheat sheet hasn't
-// loaded yet — generic, always safe to say.
+// Last-resort fallback if the cue-specific hint fetch hasn't landed by the
+// time the popup would show — generic, always safe to say.
 const FALLBACK_HINTS = [
   "Let me think about that for a second.",
   "That's a fair question.",
@@ -114,10 +114,10 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
   const elapsedRef = useRef(0);
   const stoppingRef = useRef(false);
   const activeRef = useRef(true);
-  const cheatsheetRef = useRef<Cheatsheet | null>(null);
   const meteringRef = useRef(SILENCE_DBFS - 20);
   const lastLoudRef = useRef(0);
   const stuckRef = useRef(false);
+  const hintFetchStartedRef = useRef(false);
   const debriefStartedRef = useRef(false);
   useEffect(() => () => {
     activeRef.current = false;
@@ -184,16 +184,21 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
     if (typeof recorderState.metering === 'number') meteringRef.current = recorderState.metering;
   }, [recorderState.metering]);
 
-  // Same silence-triggered recovery hint as the drill's Stuck Helper, but the
-  // suggestion is a line from this scenario's cheat sheet instead of a generic
-  // sentence starter — replaces the old manual "Need a line?" tap.
+  // Same silence-triggered recovery hint as the drill's Stuck Helper — a line
+  // tailored to what the partner JUST SAID (not a scenario-wide grab-bag),
+  // prefetched on early silence so it's usually ready by the time it shows.
+  // Replaces the old manual "Need a line?" tap.
   useEffect(() => {
     if (turnPhase !== 'recording') {
       stuckRef.current = false;
+      hintFetchStartedRef.current = false;
       setStuck(false);
       return;
     }
     lastLoudRef.current = Date.now();
+    // A safe generic line from the instant recording starts, in case `stuck`
+    // fires before the tailored fetch below resolves.
+    setHintPhrase(FALLBACK_HINTS[Math.floor(Math.random() * FALLBACK_HINTS.length)]);
     const id = setInterval(() => {
       const now = Date.now();
       if (meteringRef.current > SILENCE_DBFS) {
@@ -204,16 +209,20 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
         }
         return;
       }
-      if (now - lastLoudRef.current > STUCK_HINT_MS && !stuckRef.current) {
+      const silentFor = now - lastLoudRef.current;
+      if (silentFor > HINT_PREFETCH_MS && !hintFetchStartedRef.current) {
+        hintFetchStartedRef.current = true;
+        fetchResponseHint(partnerLine, scenario).then((h) => {
+          if (activeRef.current) setHintPhrase(h.starter);
+        });
+      }
+      if (silentFor > STUCK_HINT_MS && !stuckRef.current) {
         stuckRef.current = true;
-        const sheet = cheatsheetRef.current;
-        const pool = sheet ? [...sheet.starters, ...sheet.followups, ...sheet.phrases] : FALLBACK_HINTS;
-        setHintPhrase(pool[Math.floor(Math.random() * pool.length)] ?? FALLBACK_HINTS[0]);
         setStuck(true);
       }
     }, MONITOR_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [turnPhase]);
+  }, [turnPhase, partnerLine, scenario]);
 
   useEffect(() => {
     return () => {
@@ -238,9 +247,6 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
     callStartRef.current = Date.now();
     setStage('live');
     setTurnPhase('thinking');
-    void fetchCheatsheet(scenario).then((sheet) => {
-      if (activeRef.current) cheatsheetRef.current = sheet;
-    });
     const line = await openingLine(scenario, difficulty);
     if (!activeRef.current) return;
     historyRef.current.push({ role: 'partner', text: line });

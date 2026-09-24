@@ -80,6 +80,22 @@ export default async ({ req, res, log, error }) => {
     }
   }
 
+  // --- Action: a recovery line tailored to the exact prompt/line on screen —
+  // powers "Need a line?" (curveball) and the Stuck Helper (speed round,
+  // rehearsal). Called ahead of time (prefetched on early silence) so it's
+  // usually already cached client-side by the moment it would be shown. ---
+  if (body.action === 'suggest_response_hint') {
+    try {
+      const guard = await usageGuard({ req, userId: body.userId, action: 'suggest_response_hint', subscribed: body.subscribed, log });
+      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
+      const hint = await suggestResponseHint(body.promptText || '', body.scenario, body.language, log);
+      return res.json({ status: 'ok', ...hint });
+    } catch (e) {
+      error(`Response hint failed: ${e.message}`);
+      return res.json({ status: 'error', message: 'Could not build a hint.' });
+    }
+  }
+
   // --- Action: one turn of the live rehearsal partner (audio optional) ---
   if (body.action === 'converse') {
     try {
@@ -597,6 +613,53 @@ Everything must sound like how a native ${lang.name} speaker would actually phra
   };
 }
 
+const RESPONSE_HINT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    starter: { type: 'string' }, // a natural way to begin answering THIS prompt right now
+    buy_second: { type: 'string' }, // a short stalling/bridging line, specific to this prompt
+    hold_ground: { type: 'string' }, // a short assertive/pushback line, specific to this prompt
+  },
+  required: ['starter', 'buy_second', 'hold_ground'],
+};
+
+// "Need a line?" / Stuck Helper — a recovery line tailored to the EXACT prompt
+// on screen (a speed-round cue, a curveball, or what the rehearsal partner
+// just said), not a generic sentence starter. One shared action powers all
+// three surfaces; each just uses whichever field(s) it needs. Cheap/fast
+// (Haiku, low effort, short output) since this can fire once per rep.
+async function suggestResponseHint(promptText, scenario, language, log) {
+  const lang = langOf(language);
+  const langDirective = language === 'es' ? `\n\nWrite all three lines entirely in ${lang.name}.` : '';
+  const context = scenario && scenario !== promptText ? `\n\nOverall situation: ${scenario}` : '';
+  const parsed = await callStructured({
+    model: 'claude-haiku-4-5-20251001',
+    effort: 'low',
+    system: `You help a fluent ${lang.name} speaker who has to answer this out loud, live, with no time to plan:
+
+"${promptText}"${context}
+
+Give three SHORT, natural, ready-to-say lines a real person could actually use:
+- starter: a natural way to begin answering THIS specific prompt right now.
+- buy_second: a short, natural stalling/bridging line to buy a moment to think, appropriate to being asked exactly this.
+- hold_ground: a short, natural assertive line that holds one's position or pushes back, appropriate to being asked exactly this.
+
+Everything must sound like real spoken ${lang.name} — one short line each, no explanations.${langDirective} Return only the JSON.`,
+    messages: [{ role: 'user', content: 'Give me the three lines.' }],
+    schema: RESPONSE_HINT_SCHEMA,
+    schemaName: 'response_hint',
+    maxTokens: 300,
+    action: 'suggest_response_hint',
+    log,
+  });
+  return {
+    starter: parsed.starter || '',
+    buy_second: parsed.buy_second || '',
+    hold_ground: parsed.hold_ground || '',
+  };
+}
+
 const CONVERSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -750,6 +813,7 @@ const ACTION_COST = {
   debrief: 0.015, // Sonnet (medium)
   suggest_cheatsheet: 0.012,
   suggest_prompts: 0.008,
+  suggest_response_hint: 0.005, // Haiku, short output — can fire once per rep
   mint_live_token: 0.001, // no AI cost — just anti-abuse accounting for room minting
 };
 
@@ -764,11 +828,13 @@ function perUserLimit(action, subscribed) {
     if (action === 'rep') return Number(process.env.FAIR_USE_REPS_PER_DAY ?? 25);
     if (action === 'converse') return Number(process.env.FAIR_USE_CONVERSE_PER_DAY ?? 20);
     if (action === 'mint_live_token') return 40;
+    if (action === 'suggest_response_hint') return 60;
     return null;
   }
   if (action === 'rep') return Number(process.env.FREE_REPS_PER_DAY ?? 5);
   if (action === 'converse') return 6;
   if (action === 'mint_live_token') return 10;
+  if (action === 'suggest_response_hint') return 15;
   return null;
 }
 

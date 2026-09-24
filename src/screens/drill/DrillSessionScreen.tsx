@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -18,6 +18,7 @@ import { speak, stopSpeech } from '../../services/speech';
 import { logEvent } from '../../services/analytics';
 import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
 import { formatClock } from '../../lib/metrics';
+import { fetchResponseHint } from '../../services/responseHint';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DrillSession'>;
@@ -30,7 +31,8 @@ const LIME = '#C8F04A';
 const CORAL = '#FF7A4D';
 const MUTED = '#8C877C';
 
-// Feature 1 — recovery phrases the Stuck Helper offers when a user freezes.
+// Feature 1 — Stuck Helper fallback, used only if the cue-specific hint (see
+// `nearStuck` below) hasn't come back yet by the time the popup would show.
 const STUCK_PHRASES = [
   "Try starting with: 'What I mean is…'",
   "Try: 'The thing is…'",
@@ -150,17 +152,35 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     [promptText, activeLanguage]
   );
 
-  const { phase, countdownValue, elapsedMs, metering, stuck, stop } = useDrillSession({
+  const { phase, countdownValue, elapsedMs, metering, stuck, nearStuck, stop } = useDrillSession({
     countdownSeconds,
     maxRecordingSeconds,
     onComplete,
     prelude: handsFreeModeEnabled ? prelude : undefined,
   });
 
-  const stuckPhrase = useMemo(
+  // Cue-specific recovery line — prefetched on early silence (`nearStuck`,
+  // well before the popup at `stuck`) so it's usually ready in time. Falls
+  // back to a generic phrase only if the fetch hasn't landed yet.
+  const [hint, setHint] = useState<string | null>(null);
+  useEffect(() => {
+    setHint(null);
+  }, [promptIndex]);
+  useEffect(() => {
+    if (!nearStuck) return;
+    let cancelled = false;
+    fetchResponseHint(promptText).then((h) => {
+      if (!cancelled) setHint(h.starter);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [nearStuck, promptText]);
+  const fallbackPhrase = useMemo(
     () => STUCK_PHRASES[Math.floor(Math.random() * STUCK_PHRASES.length)],
     [promptIndex]
   );
+  const stuckPhrase = hint ?? fallbackPhrase;
 
   // Read the prompt aloud during the countdown (if enabled). Stop the moment
   // recording starts so it never talks over the user, and on unmount.

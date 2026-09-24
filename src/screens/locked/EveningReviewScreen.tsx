@@ -10,6 +10,7 @@ import {
 import { Screen, AppText, Icon, WaveBars } from '../../components';
 import { colors, fonts, radius, spacing, useThemedStyles } from '../../theme';
 import { fetchCurveballs } from '../../services/dailyPrompts';
+import { fetchResponseHint, fallbackResponseHint, type ResponseHint } from '../../services/responseHint';
 import { analyzeRep } from '../../services/repAnalysis';
 import { persistRecording } from '../../services/audioRetention';
 import { entitled, resolveSessionLength } from '../../config/features';
@@ -31,14 +32,6 @@ const MAX_SEC = 20;
 
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const spell = (n: number) => (n >= 0 && n <= 10 ? NUMBER_WORDS[n] : `${n}`);
-
-const LINE_GROUPS: { heading: string; lines: string[] }[] = [
-  { heading: 'BUY A SECOND', lines: ["That's a fair thing to raise.", 'Let me think for a second.'] },
-  {
-    heading: 'HOLD YOUR GROUND',
-    lines: ["Here's what I'd need to make that work.", 'I see it differently, and here’s why.'],
-  },
-];
 
 const RECORD_OPTIONS = { ...RecordingPresets.HIGH_QUALITY };
 const pad = (n: number) => n.toString().padStart(2, '0');
@@ -64,14 +57,41 @@ export function EveningReviewScreen({ navigation }: Props) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [linesOpen, setLinesOpen] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  // "Need a line?" — a hint tailored to the CURRENT curveball, not a generic
+  // stall phrase. Prefetched per cue (see the effect below) so it's ready
+  // well before anyone would tap the sheet open.
+  const [hint, setHint] = useState<ResponseHint>(fallbackResponseHint());
 
   const elapsedRef = useRef(0);
   const stoppingRef = useRef(false);
   const repLimitHitRef = useRef(false);
   const activeRef = useRef(true);
+  const hintCacheRef = useRef<Record<number, ResponseHint>>({});
   useEffect(() => () => {
     activeRef.current = false;
   }, []);
+
+  // Prefetch a tailored hint for whichever curveball is active — starts as
+  // soon as the set loads (well before "Start" is even tapped for cue 0, and
+  // well before the answer clock starts for every cue after).
+  useEffect(() => {
+    if (!curveballs) return;
+    const cached = hintCacheRef.current[index];
+    if (cached) {
+      setHint(cached);
+      return;
+    }
+    setHint(fallbackResponseHint());
+    let cancelled = false;
+    fetchResponseHint(curveballs[index]).then((h) => {
+      if (cancelled) return;
+      hintCacheRef.current[index] = h;
+      setHint(h);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [index, curveballs]);
 
   // Fetch the set once on mount. Sliced defensively to exactly `total` — the
   // offline fallback pool isn't guaranteed to match `count` exactly.
@@ -447,18 +467,22 @@ export function EveningReviewScreen({ navigation }: Props) {
             <AppText variant="heading" style={styles.sheetTitle}>
               Lines you can use
             </AppText>
-            {LINE_GROUPS.map((group) => (
-              <View key={group.heading}>
-                <AppText variant="overline" color={colors.textMuted} style={styles.sheetGroupLabel}>
-                  {group.heading}
-                </AppText>
-                {group.lines.map((line, i) => (
-                  <View key={line} style={[styles.sheetLine, i === group.lines.length - 1 && styles.sheetLineLast]}>
-                    <AppText variant="body">{line}</AppText>
-                  </View>
-                ))}
+            <View>
+              <AppText variant="overline" color={colors.textMuted} style={styles.sheetGroupLabel}>
+                BUY A SECOND
+              </AppText>
+              <View style={styles.sheetLine}>
+                <AppText variant="body">{hint.buySecond}</AppText>
               </View>
-            ))}
+            </View>
+            <View>
+              <AppText variant="overline" color={colors.textMuted} style={styles.sheetGroupLabel}>
+                HOLD YOUR GROUND
+              </AppText>
+              <View style={[styles.sheetLine, styles.sheetLineLast]}>
+                <AppText variant="body">{hint.holdGround}</AppText>
+              </View>
+            </View>
             <Pressable onPress={() => setLinesOpen(false)} style={styles.sheetBack} accessibilityRole="button" accessibilityLabel="Back">
               <AppText variant="heading" color={colors.onAccent}>
                 Back
