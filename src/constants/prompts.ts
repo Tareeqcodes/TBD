@@ -147,9 +147,14 @@ export function promptTexts(language: Language, mode: DrillMode): string[] {
   return PROMPTS[language][mode].map((p) => p.text);
 }
 
+// quick/standard are free; long/deep/marathon are the "Go longer today" Pro
+// options (~40s per cue) surfaced from Home's Custom sheet.
 export const PROMPTS_PER_SESSION: Record<SessionLength, number> = {
   quick: 3,
   standard: 5,
+  long: 8,
+  deep: 12,
+  marathon: 20,
 };
 
 // Recording cap differs per mode (Section 4).
@@ -229,16 +234,16 @@ export interface DemoScenario {
 
 export const DEMO_SCENARIOS: Record<Language, DemoScenario> = {
   en: {
-    label: '☕  ROLE-PLAY · CAFÉ',
+    label: 'CAFÉ · ORDERING',
     prompt:
-      'The barista got your order wrong. Politely explain the problem and ask them to fix it.',
-    maxSeconds: 45,
+      'The barista asks if you want anything else. Say no politely, and ask where you can sit.',
+    maxSeconds: 20,
   },
   es: {
-    label: '☕  JUEGO DE ROL · CAFÉ',
+    label: 'CAFÉ · PIDIENDO',
     prompt:
-      'El camarero se equivocó con tu pedido. Explica el problema con amabilidad y pídele que lo corrija.',
-    maxSeconds: 45,
+      'El camarero te pregunta si quieres algo más. Di que no con amabilidad y pregunta dónde puedes sentarte.',
+    maxSeconds: 20,
   },
 };
 

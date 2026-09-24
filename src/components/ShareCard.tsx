@@ -60,7 +60,7 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 6,
-    backgroundColor: lightColors.onAccent,
+    backgroundColor: lightColors.lime,
   },
   wordmark: {
     color: lightColors.onAccent,
@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   value: {
-    color: lightColors.onAccent,
+    color: lightColors.lime,
     fontSize: 96,
     fontFamily: fonts.extrabold,
     letterSpacing: -2,

@@ -59,7 +59,7 @@ export default async ({ req, res, log, error }) => {
     try {
       const guard = await usageGuard({ req, action: 'suggest_prompts', subscribed: body.subscribed, log });
       if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
-      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language);
+      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language, log);
       return res.json({ status: 'ok', prompts });
     } catch (e) {
       error(`Prompt suggestion failed: ${e.message}`);
@@ -72,7 +72,7 @@ export default async ({ req, res, log, error }) => {
     try {
       const guard = await usageGuard({ req, action: 'suggest_cheatsheet', subscribed: body.subscribed, log });
       if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
-      const sheet = await suggestCheatsheet(body.scenario || 'a casual conversation', body.language);
+      const sheet = await suggestCheatsheet(body.scenario || 'a casual conversation', body.language, log);
       return res.json({ status: 'ok', ...sheet });
     } catch (e) {
       error(`Cheat sheet failed: ${e.message}`);
@@ -89,7 +89,9 @@ export default async ({ req, res, log, error }) => {
         body.scenario || 'a casual conversation',
         Array.isArray(body.history) ? body.history : [],
         body.audioBase64 || null,
-        body.language
+        body.language,
+        body.difficulty,
+        log
       );
       return res.json({ status: 'ok', ...result });
     } catch (e) {
@@ -106,7 +108,8 @@ export default async ({ req, res, log, error }) => {
       const debrief = await debriefConversation(
         body.scenario || '',
         Array.isArray(body.userLines) ? body.userLines : [],
-        body.language
+        body.language,
+        log
       );
       return res.json({ status: 'ok', ...debrief });
     } catch (e) {
@@ -128,13 +131,15 @@ export default async ({ req, res, log, error }) => {
       if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) {
         return res.json({ status: 'error', message: 'not_configured' });
       }
+      const guard = await usageGuard({ req, userId: body.userId, action: 'mint_live_token', subscribed: body.subscribed, log });
+      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
       const identity = sanitizeIdentity(body.userId);
       const scenario = (body.scenario || '').toString().slice(0, 120);
       const tokenLang = body.language === 'es' ? 'es' : 'en';
       const room = `rehearsal_${crypto.randomUUID()}`;
       const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
         identity,
-        ttl: process.env.LIVE_TOKEN_TTL || ' ',
+        ttl: process.env.LIVE_TOKEN_TTL || '20m',
         metadata: JSON.stringify({ scenario, language: tokenLang }),
       });
       at.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true });
@@ -164,11 +169,14 @@ export default async ({ req, res, log, error }) => {
     transcription = await transcribe(audioBuffer, mimeType || 'audio/m4a', lang.whisper);
   } catch (e) {
     error(`Whisper failed: ${e.message}`);
+    // Nothing was delivered — don't let a failed upload cost a real rep.
+    if (repGuard.charged) await refundUsage({ req, userId, action: 'rep', log });
     return res.json({ status: 'error', message: 'Transcription failed.' });
   }
 
   // Silence or a Whisper hallucination on empty audio — don't fake feedback.
   if (transcription.noSpeech) {
+    if (repGuard.charged) await refundUsage({ req, userId, action: 'rep', log });
     return res.json({ status: 'no_speech' });
   }
   const transcript = transcription.text;
@@ -176,7 +184,7 @@ export default async ({ req, res, log, error }) => {
   // --- 2. Claude feedback (degrade gracefully — playback + transcript still useful) ---
   let feedback = null;
   try {
-    feedback = await gradeRep({ transcript, mode, promptText, language });
+    feedback = await gradeRep({ transcript, mode, promptText, language, log });
   } catch (e) {
     error(`Claude failed: ${e.message}`);
   }
@@ -388,8 +396,87 @@ async function transcribe(audioBuffer, mimeType, langCode = 'en') {
   return { text, noSpeech: isNoSpeech(data, text) };
 }
 
-async function gradeRep({ transcript, mode, promptText, language }) {
+// --- OpenAI fallback --------------------------------------------------
+// All five Claude call sites below (rep grading, prompts, cheat sheet,
+// converse, debrief) go through callStructured() so the fallback logic lives
+// in exactly one place. Every JSON schema in this file already uses
+// `additionalProperties: false` with every field in `required` — which is
+// also what OpenAI's strict structured-output mode requires — so the SAME
+// schema objects work unmodified against either provider; nothing below
+// needed a schema rewrite.
+//
+// Optional env var: OPENAI_FALLBACK_MODEL (default 'gpt-4o-mini') — pick a
+// model on your OpenAI account that supports `response_format: json_schema`
+// with `strict: true`; verify this against your actual account before
+// relying on it, since model availability varies by account/tier.
+
+// Best-effort classifier for "Claude is unavailable" (rate-limited, out of
+// credit, or an outage) vs. "our own request was malformed" — only the
+// former should trigger a fallback, or a real bug in our own prompt/schema
+// would get silently masked by always "succeeding" on OpenAI instead of
+// surfacing the error like it does today.
+function shouldFallbackToOpenAI(e) {
+  const status = e?.status;
+  if ([401, 403, 404, 429, 500, 502, 503, 529].includes(status)) return true;
+  // Anthropic returns insufficient-credit as a 400 invalid_request_error with
+  // this phrase in the message, not a dedicated status code, so it needs a
+  // text check too.
+  const msg = String(e?.message || '').toLowerCase();
+  return msg.includes('credit balance') || msg.includes('quota') || msg.includes('overloaded');
+}
+
+// Raw REST call (no SDK dependency, matching how transcribe() above already
+// talks to OpenAI) — Chat Completions with strict JSON-schema output.
+async function callOpenAIStructured({ system, messages, schema, schemaName, maxTokens }) {
+  const model = process.env.OPENAI_FALLBACK_MODEL || 'gpt-4o-mini';
+  const r = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: maxTokens,
+      messages: [{ role: 'system', content: system }, ...messages],
+      response_format: {
+        type: 'json_schema',
+        json_schema: { name: schemaName, schema, strict: true },
+      },
+    }),
+  });
+  if (!r.ok) throw new Error(`OpenAI fallback ${r.status}: ${await r.text()}`);
+  const data = await r.json();
+  const text = data.choices?.[0]?.message?.content ?? '';
+  return JSON.parse(text);
+}
+
+// Try Claude first; on a qualifying failure, retry the SAME request (same
+// system prompt, messages, and schema) against OpenAI. Logs which provider
+// actually answered — a silent fallback could hide a Claude billing problem
+// for weeks otherwise. Returns just the parsed object; callers' own
+// try/catch (already in place for every action) still handles the case
+// where BOTH providers fail, exactly as before this fallback existed.
+async function callStructured({ model, effort = 'low', system, messages, schema, schemaName, maxTokens, action, log }) {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  try {
+    const message = await anthropic.messages.create({
+      model,
+      max_tokens: maxTokens,
+      system,
+      output_config: { effort, format: { type: 'json_schema', schema } },
+      messages,
+    });
+    const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    return JSON.parse(text);
+  } catch (e) {
+    if (!shouldFallbackToOpenAI(e)) throw e;
+    log(`[${action}] Claude unavailable (${e.status ?? 'no-status'} ${e.message}) — falling back to OpenAI`);
+    return callOpenAIStructured({ system, messages, schema, schemaName, maxTokens });
+  }
+}
+
+async function gradeRep({ transcript, mode, promptText, language, log }) {
 
   const userPrompt = [
     `Drill mode: ${mode === 'sentence_completion' ? 'Sentence Completion' : 'Speed Round'}`,
@@ -399,24 +486,19 @@ async function gradeRep({ transcript, mode, promptText, language }) {
     `"""${transcript}"""`,
   ].join('\n');
 
-  const message = await anthropic.messages.create({
+  // Naturalness/collocation judgment is subtler than the old classification —
+  // medium effort improves it; still no extended thinking (latency).
+  return callStructured({
     model: 'claude-sonnet-5',
-    max_tokens: 1024,
+    effort: 'medium',
     system: systemPromptFor(language),
-    // Naturalness/collocation judgment is subtler than the old classification —
-    // medium effort improves it; still no extended thinking (latency).
-    output_config: {
-      effort: 'medium',
-      format: { type: 'json_schema', schema: FEEDBACK_SCHEMA },
-    },
     messages: [{ role: 'user', content: userPrompt }],
+    schema: FEEDBACK_SCHEMA,
+    schemaName: 'rep_feedback',
+    maxTokens: 1024,
+    action: 'rep',
+    log,
   });
-
-  const text = message.content
-    .filter((b) => b.type === 'text')
-    .map((b) => b.text)
-    .join('');
-  return JSON.parse(text);
 }
 
 const PROMPTS_SCHEMA = {
@@ -451,8 +533,7 @@ const PROMPT_STYLES = {
 };
 
 // Generate a fresh, varied set of speaking prompts (morning or curveball style).
-async function suggestPrompts(count, style, language) {
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+async function suggestPrompts(count, style, language, log) {
   const lang = langOf(language);
   const n = Math.min(Math.max(count, 3), 10);
   const template = (PROMPT_STYLES[style] ?? PROMPT_STYLES.morning)
@@ -460,20 +541,19 @@ async function suggestPrompts(count, style, language) {
     .replace('{lang}', lang.name);
   // Be explicit so the prompts come back IN the target language.
   const langDirective = language === 'es' ? `\n\nWrite every prompt entirely in ${lang.name}.` : '';
-  const message = await anthropic.messages.create({
-    // Cue generation is a light task — Haiku is much faster (snappier drill
-    // start) and cheaper, with no quality loss for short speaking prompts.
+  // Cue generation is a light task — Haiku is much faster (snappier drill
+  // start) and cheaper, with no quality loss for short speaking prompts.
+  const parsed = await callStructured({
     model: 'claude-haiku-4-5-20251001',
-    max_tokens: 700,
+    effort: 'low',
     system: `${template}${langDirective}\n\nReturn only the JSON.`,
-    output_config: {
-      effort: 'low',
-      format: { type: 'json_schema', schema: PROMPTS_SCHEMA },
-    },
     messages: [{ role: 'user', content: `Give me ${n} ${style} prompts in ${lang.name}.` }],
+    schema: PROMPTS_SCHEMA,
+    schemaName: 'practice_prompts',
+    maxTokens: 700,
+    action: 'suggest_prompts',
+    log,
   });
-  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const parsed = JSON.parse(text);
   return Array.isArray(parsed.prompts) ? parsed.prompts.filter((p) => typeof p === 'string' && p.trim()) : [];
 }
 
@@ -489,14 +569,13 @@ const CHEATSHEET_SCHEMA = {
 };
 
 // Live Conversation Prep: a cheat sheet tailored to the user's scenario.
-async function suggestCheatsheet(scenario, language) {
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+async function suggestCheatsheet(scenario, language, log) {
   const lang = langOf(language);
   const langDirective =
     language === 'es' ? `\n\nWrite every starter, follow-up, and phrase entirely in ${lang.name}.` : '';
-  const message = await anthropic.messages.create({
+  const parsed = await callStructured({
     model: 'claude-sonnet-5',
-    max_tokens: 900,
+    effort: 'low',
     system: `You prep a fluent ${lang.name} speaker for a real upcoming conversation. Given their scenario, produce a short, natural cheat sheet.
 
 - starters: 5 natural things THEY can say to open or carry the conversation. Sound like a real person, not a textbook.
@@ -504,14 +583,13 @@ async function suggestCheatsheet(scenario, language) {
 - phrases: 3 handy natural phrases/expressions useful in this specific situation.
 
 Everything must sound like how a native ${lang.name} speaker would actually phrase it. Keep each item one short line.${langDirective} Return only the JSON.`,
-    output_config: {
-      effort: 'low',
-      format: { type: 'json_schema', schema: CHEATSHEET_SCHEMA },
-    },
     messages: [{ role: 'user', content: `Scenario: ${scenario}` }],
+    schema: CHEATSHEET_SCHEMA,
+    schemaName: 'conversation_cheatsheet',
+    maxTokens: 900,
+    action: 'suggest_cheatsheet',
+    log,
   });
-  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const parsed = JSON.parse(text);
   return {
     starters: Array.isArray(parsed.starters) ? parsed.starters : [],
     followups: Array.isArray(parsed.followups) ? parsed.followups : [],
@@ -533,9 +611,19 @@ const CONVERSE_SCHEMA = {
 
 // One turn of the live rehearsal partner: transcribe the user's spoken reply,
 // respond IN CHARACTER, and (only on a real naturalness issue) add a coach note.
-async function converse(scenario, history, audioBase64, language) {
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+// HOW HARD the AI partner plays the scene — genuinely changes their behavior
+// (pushback, follow-ups), not just cosmetic. 'Realistic' is the long-standing
+// default (matches the original converse() prompt) so callers that don't pass
+// a difficulty (e.g. the text-based Rehearsal screen) see no behavior change.
+const DIFFICULTY_RULES = {
+  Easy: 'Make this easy for the learner: be warm and agreeable, ask simple, gentle questions, and avoid pushback, objections, or complications.',
+  Realistic: 'Play this like a real, ordinary version of the scene: reasonable but not a pushover, normal follow-up questions, no manufactured conflict and no special favors.',
+  Tough: 'Make this the hardest realistic version of the scene: skeptical, pushes back, raises objections, asks pointed follow-up questions — while staying plausible and in-character, never cartoonish or hostile.',
+};
+
+async function converse(scenario, history, audioBase64, language, difficulty, log) {
   const lang = langOf(language);
+  const difficultyRule = DIFFICULTY_RULES[difficulty] || DIFFICULTY_RULES.Realistic;
 
   let userTranscript = '';
   if (audioBase64) {
@@ -570,19 +658,23 @@ Each turn:
 2) Quietly act as a naturalness coach. ONLY if the user's latest line had a real naturalness / word-pairing issue (collocation, preposition, literal translation, stiff phrasing — NOT grammar nitpicks), set coach_note to a short, friendly tip and better to the natural rephrase. If their ${lang.name} already sounded natural, set BOTH coach_note and better to "" — do not invent issues, stay out of the way.
 3) Set done=true only once the conversation has reached a natural ending.
 
+DIFFICULTY (how hard you play the scene): ${difficultyRule}
+
 For your opening line, coach_note and better are "".${langRules}
 
 Return only the JSON.`;
 
-  const message = await anthropic.messages.create({
+  const parsed = await callStructured({
     model: 'claude-sonnet-5',
-    max_tokens: 512,
+    effort: 'low',
     system,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: CONVERSE_SCHEMA } },
     messages,
+    schema: CONVERSE_SCHEMA,
+    schemaName: 'conversation_turn',
+    maxTokens: 512,
+    action: 'converse',
+    log,
   });
-  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const parsed = JSON.parse(text);
   return {
     user_transcript: userTranscript,
     reply: parsed.reply || '',
@@ -618,8 +710,7 @@ const DEBRIEF_SCHEMA = {
 
 // End-of-rehearsal debrief — the naturalness engine aggregated over the user's
 // whole conversation.
-async function debriefConversation(scenario, userLines, language) {
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+async function debriefConversation(scenario, userLines, language, log) {
   const lang = langOf(language);
   const numbered = userLines.map((l, i) => `${i + 1}. ${l}`).join('\n');
   const langRules =
@@ -637,15 +728,17 @@ Given the user's lines (numbered), produce:
 - encouragement: one specific, warm line.${langRules}
 
 Return only the JSON.`;
-  const message = await anthropic.messages.create({
+  return callStructured({
     model: 'claude-sonnet-5',
-    max_tokens: 1024,
+    effort: 'medium',
     system,
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: DEBRIEF_SCHEMA } },
     messages: [{ role: 'user', content: `The user's lines:\n${numbered || '(none)'}` }],
+    schema: DEBRIEF_SCHEMA,
+    schemaName: 'rehearsal_debrief',
+    maxTokens: 1024,
+    action: 'debrief',
+    log,
   });
-  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  return JSON.parse(text);
 }
 
 // Rough per-action cost estimate (USD) for the global daily budget. Whisper is
@@ -657,6 +750,7 @@ const ACTION_COST = {
   debrief: 0.015, // Sonnet (medium)
   suggest_cheatsheet: 0.012,
   suggest_prompts: 0.008,
+  mint_live_token: 0.001, // no AI cost — just anti-abuse accounting for room minting
 };
 
 const GLOBAL_KEY = '__global__';
@@ -669,10 +763,12 @@ function perUserLimit(action, subscribed) {
   if (subscribed) {
     if (action === 'rep') return Number(process.env.FAIR_USE_REPS_PER_DAY ?? 25);
     if (action === 'converse') return Number(process.env.FAIR_USE_CONVERSE_PER_DAY ?? 20);
+    if (action === 'mint_live_token') return 40;
     return null;
   }
   if (action === 'rep') return Number(process.env.FREE_REPS_PER_DAY ?? 5);
   if (action === 'converse') return 6;
+  if (action === 'mint_live_token') return 10;
   return null;
 }
 
@@ -690,10 +786,13 @@ async function findUsageDoc(db, dbId, colId, Query, userId, day) {
 //   1. a global daily budget across ALL users + actions (the launch safety net),
 //   2. a per-user daily graded-rep cap (rep action, free users only).
 // No-ops (allows everything) unless the usage DB/collection envs are configured.
+// Returns `charged: true` only when it actually incremented the per-user/global
+// counters THIS call — callers use that (not just `limited`) to decide whether
+// refundUsage() has anything to undo if the attempt turns out to be wasted.
 async function usageGuard({ req, userId, action, subscribed, log }) {
   const dbId = process.env.USAGE_DATABASE_ID;
   const colId = process.env.USAGE_COLLECTION_ID;
-  if (!dbId || !colId) return { limited: false };
+  if (!dbId || !colId) return { limited: false, charged: false };
 
   try {
     const { Client, Databases, ID, Query } = await import('node-appwrite');
@@ -710,14 +809,14 @@ async function usageGuard({ req, userId, action, subscribed, log }) {
     // 1. Global daily budget (covers every user and action).
     const g = await findUsageDoc(db, dbId, colId, Query, GLOBAL_KEY, today);
     const spent = g?.cost ?? 0;
-    if (spent >= budget) return { limited: true };
+    if (spent >= budget) return { limited: true, charged: false };
 
     // 2. Per-user daily cap (rep + rehearsal; free vs Pro fair-use limits).
     const limit = userId ? perUserLimit(action, subscribed) : null;
     if (limit != null) {
       const key = `${userId}#${action}`;
       const u = await findUsageDoc(db, dbId, colId, Query, key, today);
-      if ((u?.count ?? 0) >= limit) return { limited: true };
+      if ((u?.count ?? 0) >= limit) return { limited: true, charged: false };
       if (u) await db.updateDocument(dbId, colId, u.$id, { count: u.count + 1 });
       else await db.createDocument(dbId, colId, ID.unique(), { userId: key, day: today, count: 1, cost: 0 });
     }
@@ -732,9 +831,43 @@ async function usageGuard({ req, userId, action, subscribed, log }) {
         cost,
       });
 
-    return { limited: false };
+    return { limited: false, charged: true };
   } catch (e) {
     log(`Usage guard skipped: ${e.message}`);
-    return { limited: false }; // never block on a guard failure
+    return { limited: false, charged: false }; // never block on a guard failure
+  }
+}
+
+// Undo a usageGuard() charge when the attempt produced nothing usable (a
+// no_speech clip or a hard transcription failure) — mirrors usageGuard's own
+// per-user + global bookkeeping so a wasted attempt doesn't cost a real rep.
+// Callers must only invoke this when the matching usageGuard() call returned
+// `charged: true`, so it never touches counters it didn't itself increment.
+async function refundUsage({ req, userId, action, log }) {
+  const dbId = process.env.USAGE_DATABASE_ID;
+  const colId = process.env.USAGE_COLLECTION_ID;
+  if (!dbId || !colId) return;
+
+  try {
+    const { Client, Databases, Query } = await import('node-appwrite');
+    const apiKey = req.headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY;
+    const client = new Client()
+      .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
+      .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
+      .setKey(apiKey);
+    const db = new Databases(client);
+    const today = new Date().toISOString().slice(0, 10);
+    const cost = ACTION_COST[action] ?? 0.02;
+
+    if (userId) {
+      const key = `${userId}#${action}`;
+      const u = await findUsageDoc(db, dbId, colId, Query, key, today);
+      if (u && u.count > 0) await db.updateDocument(dbId, colId, u.$id, { count: u.count - 1 });
+    }
+
+    const g = await findUsageDoc(db, dbId, colId, Query, GLOBAL_KEY, today);
+    if (g) await db.updateDocument(dbId, colId, g.$id, { cost: Math.max(0, (g.cost ?? 0) - cost) });
+  } catch (e) {
+    log(`Usage refund skipped: ${e.message}`);
   }
 }

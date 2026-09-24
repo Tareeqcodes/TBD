@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { Screen, AppText, Button, StatTile, SectionHeader } from '../components';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { Screen, AppText, Button, StatTile, SectionHeader, Icon } from '../components';
+import { colors, radius, spacing, stickerShadow, useThemedStyles } from '../theme';
+import { flushPendingReps } from '../services/repRetry';
 import { formatReflex } from '../lib/metrics';
 import { detectPatterns } from '../lib/coaching';
 import { CATEGORY_LABELS, type PromptCategory } from '../constants/prompts';
@@ -83,6 +84,7 @@ export function BeforeAfterScreen(_props: Props) {
   const totalReps = useAppStore((s) => s.totalReps);
 
   const repLog = lang.repLog;
+  const pendingCount = useAppStore((s) => s.pendingReps.length);
   const pair = useMemo(() => findPair(repLog), [repLog]);
   const patterns = useMemo(() => detectPatterns(repLog).slice(0, 3), [repLog]);
 
@@ -105,6 +107,20 @@ export function BeforeAfterScreen(_props: Props) {
   return (
     <Screen scroll>
       <AppText variant="largeTitle">Your progress</AppText>
+
+      {pendingCount > 0 ? (
+        <Pressable
+          onPress={() => flushPendingReps()}
+          accessibilityRole="button"
+          accessibilityLabel={`${pendingCount} reps still scoring — tap to retry now`}
+          style={styles.pending}
+        >
+          <Icon name="rotate-cw" size={14} color={colors.textMuted} />
+          <AppText variant="caption" color={colors.textMuted}>
+            {pendingCount} {pendingCount === 1 ? 'rep is' : 'reps are'} still scoring — tap to retry
+          </AppText>
+        </Pressable>
+      ) : null}
       {/* <AppText variant="body" color={colors.textMuted} style={styles.intro}>
         See  and hear  how your {langLabel} is trending across every rep.
       </AppText> */}
@@ -273,8 +289,8 @@ function NaturalnessMix({
   mix: { natural: number; a_little_off: number; unnatural: number; total: number };
 }) {
   const segments = [
-    { key: 'natural', count: mix.natural, color: colors.text, label: 'natural' },
-    { key: 'a_little_off', count: mix.a_little_off, color: colors.textMuted, label: 'a little off' },
+    { key: 'natural', count: mix.natural, color: colors.lime, label: 'natural' },
+    { key: 'a_little_off', count: mix.a_little_off, color: colors.coral, label: 'a little off' },
     { key: 'unnatural', count: mix.unnatural, color: colors.textFaint, label: 'off' },
   ];
   return (
@@ -340,6 +356,17 @@ const makeStyles = () => StyleSheet.create({
   intro: {
     marginTop: spacing.xs,
   },
+  pending: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.md,
+    alignSelf: 'flex-start',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 1,
+  },
   statsRow: {
     flexDirection: 'row',
     gap: spacing.sm,
@@ -347,15 +374,19 @@ const makeStyles = () => StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    ...stickerShadow(colors.borderStrong),
+    borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.md,
   },
   coachCard: {
     backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    ...stickerShadow(colors.borderStrong),
+    borderRadius: radius.lg,
     paddingHorizontal: spacing.lg,
   },
   coachItem: {
@@ -417,14 +448,17 @@ const makeStyles = () => StyleSheet.create({
   },
   clip: {
     backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    ...stickerShadow(colors.borderStrong),
+    borderRadius: radius.lg,
     padding: spacing.lg,
     marginTop: spacing.md,
     gap: spacing.sm,
   },
   clipAccent: {
-    borderColor: colors.amber,
+    borderLeftWidth: 6,
+    borderLeftColor: colors.lime,
   },
   clipHead: {
     flexDirection: 'row',

@@ -102,6 +102,19 @@ export function applyRepToPhrasings(
   return { next, change };
 }
 
+// Phrases still tripping the user up: seen notably more than they've been
+// avoided. Sorted by how "unfixed" they are (most slippery first). Shared by the
+// Phrasebook list and the "Drill your slippery phrases" session.
+export function slipperyPhrasings(
+  phrasings: PhrasingMemory[],
+  limit = 8
+): PhrasingMemory[] {
+  return phrasings
+    .filter((p) => p.natural && p.count - p.fixedCount >= 2)
+    .sort((a, b) => b.count - b.fixedCount - (a.count - a.fixedCount))
+    .slice(0, limit);
+}
+
 const byRecent = (a: PhrasingMemory, b: PhrasingMemory) =>
   a.lastSeen < b.lastSeen ? 1 : a.lastSeen > b.lastSeen ? -1 : 0;
 

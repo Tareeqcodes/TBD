@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import type { CompositeScreenProps } from '@react-navigation/native';
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect, type CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Card, SegmentedControl } from '../../components';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
+import { Screen, AppText, Card, Icon } from '../../components';
+import { entitled, isLongSessionLength, resolveSessionLength } from '../../config/features';
+import { colors, fonts, INK, radius, shadows, spacing, stickerShadow, useThemedStyles } from '../../theme';
+import { usePressScale } from '../../hooks/usePressScale';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
 import { homePhrasingMessage } from '../../lib/phrasingMemory';
@@ -21,22 +23,25 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
+// The daily cue is a one-tap Speed Round; the Practice tab holds the rest
+// (rehearsal, curveballs).
+const PRIMARY_MODE: DrillMode = 'speed_round';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 function flameForStreak(days: number): string {
   if (days >= 30) return '🔥🔥🔥';
   if (days >= 7) return '🔥🔥';
   return '🔥';
 }
 
-function greetingForHour(): string {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
-const LENGTH_OPTIONS: { label: string; value: SessionLength }[] = [
-  { label: 'Quick · 3', value: 'quick' },
-  { label: 'Standard · 5', value: 'standard' },
+// 3 & 5 are free, direct-tap pills. "Custom" opens the "Go longer today" sheet
+// with the longer, Pro-gated options (long/deep/marathon) — tapping a locked
+// row opens the Paywall (with feature-specific copy) instead of picking it.
+const CUSTOM_OPTIONS: { value: SessionLength; n: number; label: string }[] = [
+  { value: 'long', n: 8, label: 'Long set' },
+  { value: 'deep', n: 12, label: 'Deep session' },
+  { value: 'marathon', n: 20, label: 'Marathon' },
 ];
 
 let styles: ReturnType<typeof makeStyles>;
@@ -44,6 +49,7 @@ let styles: ReturnType<typeof makeStyles>;
 export function HomeScreen({ navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const streak = useAppStore((s) => s.streak);
+  const streakFreezes = useAppStore((s) => s.streakFreezes);
   const activeDaysCount = useAppStore((s) => s.activeDays.length);
   const lastRecapSeenDays = useAppStore((s) => s.lastRecapSeenDays);
   const recapReady = isRecapAvailable(activeDaysCount, lastRecapSeenDays);
@@ -56,89 +62,147 @@ export function HomeScreen({ navigation }: Props) {
   const activeLanguage = useAppStore((s) => s.activeLanguage);
   const languages = useAppStore((s) => s.languages);
   const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
-  const length = useAppStore((s) => s.preferredDrillLength);
+  const rawLength = useAppStore((s) => s.preferredDrillLength);
   const setPreferredDrillLength = useAppStore((s) => s.setPreferredDrillLength);
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
+  const canLongSessions = entitled(isSubscribed, 'long_sessions');
+  // Defensive downgrade: if a Pro user picked a "go longer" length and later
+  // lapsed, we drop back to Standard for the actual drill (they can re-enable
+  // by resubscribing).
+  const length: SessionLength = resolveSessionLength(rawLength, isSubscribed);
+  const isCustomActive = isLongSessionLength(rawLength);
 
-  const [loadingMode, setLoadingMode] = useState<DrillMode | null>(null);
-  // Cue text pre-generated in the background so the tap is instant, keyed by
-  // mode+length. Warmed on mount / length change, consumed on start, re-warmed.
+  const [customSheetOpen, setCustomSheetOpen] = useState(false);
+
+  const onLengthChange = (v: SessionLength) => {
+    // Tapping a locked (Pro) length opens the paywall with feature-specific
+    // copy instead of switching the preference.
+    if (isLongSessionLength(v) && !canLongSessions) {
+      setCustomSheetOpen(false);
+      navigation.navigate('Paywall', { context: 'long_sessions' });
+      return;
+    }
+    setPreferredDrillLength(v);
+    setCustomSheetOpen(false);
+  };
+
+  const [loading, setLoading] = useState(false);
+  // The cue shown on the card, so "Tap to speak" is instant. Warmed per length.
+  const [cue, setCue] = useState<string | null>(null);
   const warmedRef = useRef<Record<string, string[]>>({});
+  // Guards a `warm()` fetch racing a length change: only the most recently
+  // requested key is allowed to land in `cue` when its fetch resolves.
+  const latestKeyRef = useRef('');
+  // Blocks a double-tap on "Tap to speak" from pushing DrillSession twice —
+  // `loading` alone doesn't cover it, since it only flips true on the (rare)
+  // cold-fetch path, not when cues are already warmed. Cleared when Home
+  // regains focus (i.e. after returning from the drill).
+  const startingRef = useRef(false);
+  const { style: tapStyle, onPressIn, onPressOut } = usePressScale();
+
+  // Idle "breathe" pulse on the Tap-to-speak pill (per the Studio spec:
+  // `animation: breathe 3.2s ease-in-out infinite`) — was missing entirely, so
+  // the pill sat dead-still until pressed. Native-driven scale, composes with
+  // usePressScale's own press-scale via the wrapping Animated.View below.
+  const breathe = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, { toValue: 1, duration: 1600, useNativeDriver: true }),
+        Animated.timing(breathe, { toValue: 0, duration: 1600, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [breathe]);
+  const breatheStyle = {
+    transform: [{ scale: breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.03] }) }],
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      startingRef.current = false;
+    }, [])
+  );
 
   useEffect(() => {
     pruneOrphanRecordings();
   }, []);
 
-  const warm = useCallback(
-    (mode: DrillMode) => {
-      const key = `${mode}-${length}`;
-      if (warmedRef.current[key]) return;
-      fetchSessionPrompts(mode, PROMPTS_PER_SESSION[length])
-        .then((cues) => {
-          warmedRef.current[key] = cues;
-        })
-        .catch(() => {});
-    },
-    [length]
-  );
+  const total = PROMPTS_PER_SESSION[length];
 
-  // Pre-warm both drills' cues for the current length (cheap; makes the tap feel
-  // instant). Re-runs when the length changes.
+  // Warm the primary drill's cues for the current length and surface the first
+  // one on the card. Re-runs when the length changes.
+  const warm = useCallback(() => {
+    const key = `${PRIMARY_MODE}-${length}`;
+    latestKeyRef.current = key;
+    if (warmedRef.current[key]) {
+      setCue(warmedRef.current[key][0] ?? null);
+      return;
+    }
+    fetchSessionPrompts(PRIMARY_MODE, PROMPTS_PER_SESSION[length])
+      .then((cues) => {
+        warmedRef.current[key] = cues;
+        // Drop a stale response if the user has since switched length again.
+        if (latestKeyRef.current === key) setCue(cues[0] ?? null);
+      })
+      .catch(() => {});
+  }, [length]);
+
   useEffect(() => {
-    warm('speed_round');
-    warm('sentence_completion');
+    warm();
   }, [warm]);
+
+  // Tap-to-speak: use warmed cues (instant) or fetch with a brief loader, warm
+  // the premium-voice audio, and go straight into the drill.
+  const startPrimary = async () => {
+    if (loading || startingRef.current) return;
+    startingRef.current = true;
+    logEvent('home_card_tapped', { card: PRIMARY_MODE });
+    const key = `${PRIMARY_MODE}-${length}`;
+    let cues = warmedRef.current[key];
+    if (!cues) {
+      setLoading(true);
+      cues = await fetchSessionPrompts(PRIMARY_MODE, PROMPTS_PER_SESSION[length]);
+      setLoading(false);
+    }
+    delete warmedRef.current[key];
+    warmCueAudio(cues);
+    navigation.navigate('DrillSession', {
+      mode: PRIMARY_MODE,
+      sessionLength: length,
+      customPrompts: cues,
+    });
+    warm(); // refill for next time
+  };
 
   const today = new Date().toISOString().slice(0, 10);
   const atRisk = streak.current > 0 && streak.lastActiveDate !== today;
 
-  // Use pre-warmed cues when ready (instant); otherwise fetch with a brief
-  // loader. Then warm the premium-voice AUDIO for the chosen mode and go.
-  const startDrill = async (mode: DrillMode) => {
-    if (loadingMode) return;
-    logEvent('home_card_tapped', { card: mode });
-    const key = `${mode}-${length}`;
-    let cues = warmedRef.current[key];
-    if (!cues) {
-      setLoadingMode(mode);
-      cues = await fetchSessionPrompts(mode, PROMPTS_PER_SESSION[length]);
-      setLoadingMode(null);
-    }
-    delete warmedRef.current[key];
-    warmCueAudio(cues);
-    navigation.navigate('DrillSession', { mode, sessionLength: length, customPrompts: cues });
-    warm(mode); // refill for next time
-  };
-
-  const loadingFooter = (
-    <View style={styles.loadingFooter}>
-      <ActivityIndicator size="small" color={colors.accent} />
-      <AppText variant="caption" color={colors.textMuted}>
-        Getting your cues ready…
-      </AppText>
-    </View>
-  );
-
-  // One contextual nudge at a time (priority order) — not a stack of banners.
+  // One contextual nudge at a time (priority order) — restyled as a dashed
+  // sticker card, matching the redesign's "keeps slipping" nudge.
   const nudge = recapReady ? (
     <Card
       icon="gift"
       title="Your week in review is ready"
-      subtitle="See how far you've come — and share it."
+      subtitle="See how far you've come and share it."
       onPress={() => navigation.navigate('Recap')}
       style={styles.nudge}
     />
   ) : atRisk ? (
     <View style={styles.riskBanner}>
-      <AppText variant="label" color={colors.text}>
-        🔥 Don't lose your {streak.current}day streak
+      <AppText variant="label" color={colors.onLime}>
+        🔥 Don't lose your {streak.current}-day streak
       </AppText>
-      <AppText variant="caption" color={colors.textMuted}>
-        A quick session today keeps it alive.
+      <AppText variant="caption" color={colors.onLime}>
+        {streakFreezes > 0
+          ? `A quick session keeps it alive or a 🧊 freeze covers one missed day (${streakFreezes} left).`
+          : 'A quick session today keeps it alive.'}
       </AppText>
     </View>
   ) : weak ? (
-    <Card
-      icon="target"
+    <NudgeCard
+      badge={weak.label.slice(0, 2).toUpperCase()}
       title={`Work on ${weak.label.toLowerCase()}`}
       subtitle={`${weak.label} cues have been your trickiest lately.`}
       onPress={() =>
@@ -149,12 +213,31 @@ export function HomeScreen({ navigation }: Props) {
           sessionSeed: Math.floor(Math.random() * 1e9),
         })
       }
-      style={[styles.nudge, styles.coachAccent]}
     />
+  ) : phrasingLine ? (
+    <NudgeCard title={phrasingLine} subtitle="We'll work it into today's cues." />
   ) : null;
 
   return (
     <Screen scroll>
+      {/* Brand lockup + streak */}
+      <View style={styles.topBar}>
+        <View style={styles.logoRow}>
+          <View style={styles.logoMark}>
+            <Icon name="mic" size={15} color={colors.onLime} />
+          </View>
+          <AppText variant="heading" style={styles.wordmark}>
+            Reflex
+          </AppText>
+        </View>
+        <View style={styles.streakPill}>
+          <AppText variant="label">{flameForStreak(streak.current)}</AppText>
+          <AppText variant="heading" color={colors.onLime} mono>
+            {streak.current}
+          </AppText>
+        </View>
+      </View>
+
       {/* Practice-language switcher — only when more than one is enabled. */}
       {languages.length > 1 ? (
         <View style={styles.langSwitch}>
@@ -170,7 +253,7 @@ export function HomeScreen({ navigation }: Props) {
                 accessibilityLabel={`Practise ${meta.label}`}
                 style={[styles.langItem, active && styles.langItemActive]}
               >
-                <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
+                <AppText variant="label" color={active ? colors.onLime : colors.textMuted}>
                   {meta.flag} {meta.short}
                 </AppText>
               </Pressable>
@@ -179,130 +262,383 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       ) : null}
 
-      {/* Time-of-day greeting + streak in one tidy row */}
-      <View style={styles.header}>
-        <AppText variant="largeTitle" style={styles.greeting} numberOfLines={1}>
-          {greetingForHour()}
-        </AppText>
-        <View style={styles.streakChip}>
-          <AppText variant="heading" color={colors.amber} mono>
-            {flameForStreak(streak.current)} {streak.current}
+      {/* Hero */}
+      <AppText variant="largeTitle" style={styles.hero}>
+        Ready when{'\n'}you are.
+      </AppText>
+      
+
+      {/* Today's cue — lime sticker card */}
+      <View style={styles.cueCard}>
+        <View style={styles.cueTop}>
+          <AppText variant="overline" color={colors.onLime}>
+            TODAY'S CUE · 1 OF {total}
           </AppText>
+          <View style={styles.cueTag}>
+            <AppText variant="caption" color={colors.lime} style={styles.cueTagText}>
+              SPEED
+            </AppText>
+          </View>
         </View>
-      </View>
-
-      {nudge}
-
-      {/* Session length — remembered; applies to both drills. */}
-      <View style={styles.lengthRow}>
-        <AppText variant="overline" color={colors.textMuted}>
-          SESSION LENGTH
-        </AppText>
-        <SegmentedControl
-          bare
-          options={LENGTH_OPTIONS}
-          value={length}
-          onChange={setPreferredDrillLength}
-          getA11yLabel={(o) => `${o.label} session`}
-        />
-      </View>
-
-      <View style={styles.cards}>
-        <Card
-          icon="zap"
-          title="Speed Round"
-          subtitle="Answer quick questions out loud, back to back."
-          footer={loadingMode === 'speed_round' ? loadingFooter : undefined}
-          onPress={() => startDrill('speed_round')}
-        />
-        <Card
-          icon="edit-3"
-          title="Sentence Completion"
-          subtitle="Finish each sentence naturally  fast."
-          footer={loadingMode === 'sentence_completion' ? loadingFooter : undefined}
-          onPress={() => startDrill('sentence_completion')}
-        />
-        {phrasingLine ? (
-          <AppText variant="caption" color={colors.textMuted} style={styles.phrasingLine}>
-            {phrasingLine}
+        {cue ? (
+          <AppText variant="title" color={colors.onLime} style={styles.cueText}>
+            {cue}
           </AppText>
-        ) : null}
-        <Card
-          icon="layers"
-          title="Explore practice"
-          subtitle="Conversation rehearsal, curveballs & more."
-          onPress={() => {
-            logEvent('home_card_tapped', { card: 'practice_library' });
-            navigation.navigate('Practice');
-          }}
-        />
+        ) : (
+          <View style={styles.cueLoading}>
+            <ActivityIndicator size="small" color={colors.onLime} />
+            <AppText variant="body" color={colors.onLime}>
+              Getting your cue ready…
+            </AppText>
+          </View>
+        )}
       </View>
+
+      {/* Tap to speak — the one-tap ink pill (idle breathe + press scale) */}
+      <Animated.View style={breatheStyle}>
+        <AnimatedPressable
+          onPress={startPrimary}
+          onPressIn={onPressIn}
+          onPressOut={onPressOut}
+          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel={loading ? 'Getting your cue ready' : 'Tap to speak'}
+          accessibilityState={{ disabled: loading, busy: loading }}
+          style={[styles.tapPill, tapStyle]}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={colors.lime} />
+          ) : (
+            <Icon name="mic" size={22} color={colors.lime} />
+          )}
+          <AppText variant="heading" color={colors.onAccent}>
+            {loading ? 'Getting ready…' : 'Tap to speak'}
+          </AppText>
+        </AnimatedPressable>
+      </Animated.View>
+
+      {/* Length picker: Quick · Standard · Custom (opens "Go longer today") */}
+      <View style={styles.lengthTrack}>
+        <Pressable
+          onPress={() => onLengthChange('quick')}
+          accessibilityRole="button"
+          accessibilityState={{ selected: length === 'quick' }}
+          accessibilityLabel="Quick · 3 cues"
+          style={[styles.lengthPill, length === 'quick' && styles.lengthPillActive]}
+        >
+          <AppText variant="label" color={length === 'quick' ? colors.onLime : colors.textMuted}>
+            Quick · 3
+          </AppText>
+        </Pressable>
+        <Pressable
+          onPress={() => onLengthChange('standard')}
+          accessibilityRole="button"
+          accessibilityState={{ selected: length === 'standard' }}
+          accessibilityLabel="Standard · 5 cues"
+          style={[styles.lengthPill, length === 'standard' && styles.lengthPillActive]}
+        >
+          <AppText variant="label" color={length === 'standard' ? colors.onLime : colors.textMuted}>
+            Standard · 5
+          </AppText>
+        </Pressable>
+        <Pressable
+          onPress={() => setCustomSheetOpen(true)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isCustomActive }}
+          accessibilityLabel={isCustomActive ? `Custom · ${PROMPTS_PER_SESSION[rawLength]} cues` : 'Custom cue count'}
+          style={[styles.lengthPill, isCustomActive && styles.lengthPillActive]}
+        >
+          <AppText variant="label" color={isCustomActive ? colors.onLime : colors.textMuted}>
+            {isCustomActive ? `Custom · ${PROMPTS_PER_SESSION[rawLength]}` : 'Custom'}
+          </AppText>
+        </Pressable>
+      </View>
+
+      {nudge ? <View style={styles.nudgeWrap}>{nudge}</View> : null}
+
+      {/* "Go longer today" — the Custom sheet */}
+      <Modal
+        visible={customSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCustomSheetOpen(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setCustomSheetOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          />
+          <View style={styles.sheet}>
+            <View style={styles.sheetHandle} />
+            <AppText variant="heading" style={styles.sheetTitle}>
+              Go longer today
+            </AppText>
+            <AppText variant="caption" color={colors.textMuted} style={styles.sheetSub}>
+              Fresh cues, more reps. About 40 seconds each.
+            </AppText>
+            <View style={styles.sheetOptions}>
+              {CUSTOM_OPTIONS.map((opt) => {
+                const active = opt.value === rawLength;
+                const locked = !canLongSessions;
+                const mins = Math.round((opt.n * 40) / 60);
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => onLengthChange(opt.value)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`${opt.label}, ${opt.n} cues${locked ? ' — Pro' : ''}`}
+                    style={[styles.sheetRow, active && styles.sheetRowActive]}
+                  >
+                    <AppText style={styles.sheetRowNum} color={active ? colors.onLime : colors.text}>
+                      {opt.n}
+                    </AppText>
+                    <AppText variant="label" style={styles.sheetRowLabel} color={active ? colors.onLime : colors.text}>
+                      {opt.label}
+                    </AppText>
+                    {locked ? (
+                      <Icon name="lock" size={14} color={active ? colors.onLime : colors.textFaint} />
+                    ) : (
+                      <AppText variant="caption" mono color={active ? colors.onLime : colors.textMuted}>
+                        {mins} MIN
+                      </AppText>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
 
-const makeStyles = () => StyleSheet.create({
-  langSwitch: {
-    flexDirection: 'row',
-    alignSelf: 'flex-start',
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.pill,
-    padding: 3,
-    gap: 3,
-    marginBottom: spacing.md,
-  },
-  langItem: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-  },
-  langItemActive: {
-    backgroundColor: colors.accent,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-  },
-  greeting: {
-    flex: 1,
-    paddingRight: spacing.md,
-  },
-  streakChip: {
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  nudge: {
-    marginBottom: spacing.lg,
-  },
-  coachAccent: {
-    borderColor: colors.borderStrong,
-  },
-  riskBanner: {
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
-    gap: spacing.xs,
-  },
-  lengthRow: {
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  cards: {
-    gap: spacing.md,
-  },
-  loadingFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  phrasingLine: {
-    marginTop: -spacing.xs,
-    paddingHorizontal: spacing.xs,
-  },
-});
+// A dashed sticker nudge with an optional coral badge, matching the redesign's
+// bottom-of-home "keeps slipping" card.
+function NudgeCard({
+  badge,
+  title,
+  subtitle,
+  onPress,
+}: {
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  onPress?: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
+      style={styles.nudgeCard}
+    >
+      {badge ? (
+        <View style={styles.nudgeBadge}>
+          <AppText variant="label" color={colors.onLime}>
+            {badge}
+          </AppText>
+        </View>
+      ) : null}
+      <View style={styles.nudgeText}>
+        <AppText variant="label">{title}</AppText>
+        {subtitle ? (
+          <AppText variant="caption" color={colors.textFaint} style={styles.nudgeSub}>
+            {subtitle}
+          </AppText>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+const makeStyles = () =>
+  StyleSheet.create({
+    topBar: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: spacing.md,
+    },
+    logoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    logoMark: {
+      width: 28,
+      height: 28,
+      borderRadius: radius.sm,
+      backgroundColor: colors.lime,
+      borderWidth: 2,
+      // Fixed ink, not colors.borderStrong: the lime fill never changes with
+      // the theme, so its outline shouldn't flip to cream in dark mode either.
+      borderColor: INK,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    wordmark: { fontFamily: fonts.extrabold },
+    streakPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      backgroundColor: colors.coral,
+      borderWidth: 2,
+      borderColor: INK,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+      ...stickerShadow(INK, 3, 3),
+    },
+    langSwitch: {
+      flexDirection: 'row',
+      alignSelf: 'flex-start',
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radius.pill,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      padding: 3,
+      gap: 3,
+      marginBottom: spacing.md,
+    },
+    langItem: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+    },
+    langItemActive: { backgroundColor: colors.lime },
+    hero: { marginTop: spacing.sm },
+    heroSub: { marginTop: spacing.xs },
+    cueCard: {
+      backgroundColor: colors.lime,
+      borderWidth: 2.5,
+      borderColor: INK,
+      borderRadius: radius.xl,
+      padding: spacing.lg,
+      marginTop: spacing.lg,
+      gap: spacing.sm,
+      ...stickerShadow(INK, 5, 5),
+    },
+    cueTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    cueTag: {
+      // Fixed ink chip on the (always-lime) cue card — was colors.borderStrong,
+      // which turns cream in dark mode and washes the lime "SPEED" text out.
+      backgroundColor: INK,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    cueTagText: { fontFamily: fonts.mono, letterSpacing: 0.5 },
+    cueText: { color: colors.onLime },
+    cueLoading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
+    tapPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      backgroundColor: colors.accent,
+      borderRadius: radius.pill,
+      paddingVertical: spacing.md + 2,
+      marginTop: spacing.md,
+      ...shadows.lift,
+    },
+    // Length picker (Quick / Standard / Custom — Custom opens the sheet below).
+    lengthTrack: {
+      flexDirection: 'row',
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radius.pill,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      padding: 3,
+      gap: 3,
+      marginTop: spacing.md,
+    },
+    lengthPill: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingVertical: spacing.xs + 3,
+      borderRadius: radius.pill,
+    },
+    lengthPillActive: { backgroundColor: colors.lime },
+    nudgeWrap: { marginTop: spacing.lg },
+    nudge: {},
+
+    // "Go longer today" custom-length sheet.
+    sheetOverlay: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: 'rgba(23,21,18,0.35)',
+    },
+    sheet: {
+      backgroundColor: colors.background,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      borderTopWidth: 2.5,
+      borderColor: INK,
+      paddingTop: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.xl,
+    },
+    sheetHandle: {
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.border,
+      alignSelf: 'center',
+      marginBottom: spacing.md,
+    },
+    sheetTitle: { fontFamily: fonts.extrabold, fontSize: 18, letterSpacing: -0.4 },
+    sheetSub: { marginTop: 3 },
+    sheetOptions: { gap: spacing.sm, marginTop: spacing.md },
+    sheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md - 2,
+      borderRadius: radius.lg,
+      paddingVertical: spacing.md - 2,
+      paddingHorizontal: spacing.md,
+      borderWidth: 2,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    sheetRowActive: {
+      borderColor: INK,
+      backgroundColor: colors.lime,
+    },
+    sheetRowNum: { fontFamily: fonts.extrabold, fontSize: 20, letterSpacing: -0.6, width: 26 },
+    sheetRowLabel: { flex: 1 },
+
+    riskBanner: {
+      backgroundColor: colors.coral,
+      borderRadius: radius.lg,
+      borderWidth: 2,
+      borderColor: INK,
+      padding: spacing.md,
+      gap: spacing.xs,
+      ...stickerShadow(INK),
+    },
+    nudgeCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      borderStyle: 'dashed',
+      padding: spacing.md,
+    },
+    nudgeBadge: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.sm,
+      backgroundColor: colors.coral,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    nudgeText: { flex: 1 },
+    nudgeSub: { marginTop: 1 },
+  });

@@ -1,74 +1,72 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Icon, Stepper } from '../../components';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
+import { Screen, AppText, Stepper, Icon } from '../../components';
+import { colors, radius, spacing, stickerShadow, useThemedStyles } from '../../theme';
 import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
 import { useAppStore, type Language } from '../../store/useAppStore';
+import { PrimaryPill } from './parts';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'LanguageSelection'>;
 
-// Pick which language(s) to sound natural in. Multi-select; the first becomes
-// the active course. The app's chrome stays English regardless.
+const LANG_SUB: Record<Language, string> = {
+  en: 'Most scenarios',
+  es: 'Latin American & Castilian',
+};
+
 let styles: ReturnType<typeof makeStyles>;
 
+// Single-pick per the redesign — the user can add more inside the app. First
+// pick becomes the active course.
 export function LanguageSelectionScreen({ navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const setLanguages = useAppStore((s) => s.setLanguages);
   const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
-  const [selected, setSelected] = useState<Language[]>(['en']);
-
-  const toggle = (lng: Language) => {
-    setSelected((prev) =>
-      prev.includes(lng) ? prev.filter((l) => l !== lng) : [...prev, lng]
-    );
-  };
+  const [picked, setPicked] = useState<Language | null>('en');
 
   const onContinue = () => {
-    // Preserve canonical order so the first enabled language is the active one.
-    const ordered = LANGUAGE_ORDER.filter((l) => selected.includes(l));
-    setLanguages(ordered);
-    setActiveLanguage(ordered[0] ?? 'en');
+    const lng = picked ?? 'en';
+    setLanguages([lng]);
+    setActiveLanguage(lng);
     navigation.navigate('EnableMic');
   };
 
   return (
     <Screen>
-      <Stepper step={2} total={7} />
+      <Stepper step={2} total={5} />
       <View style={styles.body}>
-        <AppText variant="title" style={styles.headline}>
-          Which language do you want to sound natural in?
+        <AppText style={styles.headline}>
+          Which language{'\n'}are you practising?
         </AppText>
         <AppText variant="body" color={colors.textMuted} style={styles.sub}>
-          Pick one or more. You can switch anytime  each language keeps its own
-          progress.
+          You can add more later.
         </AppText>
 
         <View style={styles.options}>
           {LANGUAGE_ORDER.map((lng) => {
             const meta = LANGUAGE_META[lng];
-            const on = selected.includes(lng);
+            const on = picked === lng;
             return (
               <Pressable
                 key={lng}
-                onPress={() => toggle(lng)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: on }}
+                onPress={() => setPicked(lng)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
                 accessibilityLabel={meta.label}
                 style={[styles.option, on && styles.optionOn]}
               >
-                <AppText variant="display" style={styles.flag}>
-                  {meta.flag}
-                </AppText>
+                <AppText style={styles.flag}>{meta.flag}</AppText>
                 <View style={styles.optionText}>
-                  <AppText variant="heading">{meta.label}</AppText>
-                  <AppText variant="caption" color={colors.textMuted}>
-                    {meta.native}
+                  <AppText variant="heading" style={styles.optionTitle}>
+                    {meta.label}
+                  </AppText>
+                  <AppText variant="caption" color={colors.textFaint} style={styles.optionSub}>
+                    {LANG_SUB[lng]}
                   </AppText>
                 </View>
-                <View style={[styles.check, on && styles.checkOn]}>
-                  {on ? <Icon name="check" size={16} color={colors.onAccent} /> : null}
+                <View style={[styles.dot, on && styles.dotOn]}>
+                  {on ? <Icon name="check" size={13} color={colors.onLime} /> : null}
                 </View>
               </Pressable>
             );
@@ -76,49 +74,49 @@ export function LanguageSelectionScreen({ navigation }: Props) {
         </View>
       </View>
 
-      <View style={styles.footer}>
-        <Button
-          label="Continue"
-          onPress={onContinue}
-          disabled={selected.length === 0}
-        />
-      </View>
+      <PrimaryPill label="Continue" onPress={onContinue} disabled={picked == null} />
     </Screen>
   );
 }
 
-const makeStyles = () => StyleSheet.create({
-  body: { flex: 1, justifyContent: 'center' },
-  headline: { marginBottom: spacing.sm },
-  sub: { lineHeight: 24, marginBottom: spacing.xl },
-  options: { gap: spacing.md },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.card,
-    backgroundColor: colors.surface,
-    ...shadows.card,
-  },
-  optionOn: {
-    borderColor: colors.accent,
-    backgroundColor: colors.surfaceAlt,
-  },
-  flag: { fontSize: 34 },
-  optionText: { flex: 1 },
-  check: {
-    width: 26,
-    height: 26,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkOn: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  footer: { gap: spacing.xs },
-});
+const makeStyles = () =>
+  StyleSheet.create({
+    body: { flex: 1 },
+    headline: {
+      fontSize: 33,
+      lineHeight: 37,
+      letterSpacing: -1.1,
+      fontWeight: '800' as const,
+      marginTop: spacing.xl,
+    },
+    sub: { marginTop: spacing.sm },
+    options: { gap: spacing.sm + 2, marginTop: spacing.xl },
+    option: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      backgroundColor: colors.surface,
+      borderWidth: 2.5,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      padding: spacing.md,
+    },
+    optionOn: {
+      borderColor: colors.borderStrong,
+      ...stickerShadow(colors.borderStrong, 4, 4),
+    },
+    flag: { fontSize: 26 },
+    optionText: { flex: 1 },
+    optionTitle: { fontSize: 18 },
+    optionSub: { marginTop: 1 },
+    dot: {
+      width: 26,
+      height: 26,
+      borderRadius: radius.pill,
+      borderWidth: 2.5,
+      borderColor: colors.borderStrong,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dotOn: { backgroundColor: colors.lime },
+  });

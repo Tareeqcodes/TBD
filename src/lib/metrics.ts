@@ -59,6 +59,14 @@ export function formatReflex(reflexMs: number | null): string {
   return `${(reflexMs / 1000).toFixed(1)}s`;
 }
 
+/** m:ss from a millisecond duration — minute-aware (60s+ rolls to "1:00", not "0:60"). */
+export function formatClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
 export type NatRating = 'natural' | 'a_little_off' | 'unnatural';
 
 /** Naturalness rating → headline label + a tone key (screens map tone→color). */

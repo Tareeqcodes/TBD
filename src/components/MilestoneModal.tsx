@@ -1,6 +1,6 @@
 import React from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { colors, radius, spacing, stickerShadow, useThemedStyles } from '../theme';
 import { AppText } from './Text';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
@@ -48,7 +48,7 @@ export function MilestoneModal({
           {milestone && m ? (
             <>
               <View style={styles.iconCircle}>
-                <Icon name={m.icon} size={30} color={colors.amber} />
+                <Icon name={m.icon} size={30} color={colors.onLime} />
               </View>
               <AppText variant="title" center style={styles.headline}>
                 <AppText variant="title" mono>
@@ -72,7 +72,7 @@ const makeStyles = () =>
   StyleSheet.create({
     backdrop: {
       flex: 1,
-      backgroundColor: 'rgba(30,27,46,0.55)',
+      backgroundColor: 'rgba(23,21,18,0.6)',
       alignItems: 'center',
       justifyContent: 'center',
       padding: spacing.lg,
@@ -81,20 +81,25 @@ const makeStyles = () =>
       alignSelf: 'stretch',
       maxWidth: 380,
       backgroundColor: colors.surface,
-      borderRadius: radius.card,
+      borderRadius: radius.xl,
+      borderWidth: 2.5,
+      borderColor: colors.borderStrong,
       padding: spacing.xl,
       alignItems: 'center',
       gap: spacing.sm,
-      ...shadows.md,
+      ...stickerShadow(colors.borderStrong, 5, 5),
     },
     iconCircle: {
-      width: 64,
-      height: 64,
+      width: 72,
+      height: 72,
       borderRadius: radius.pill,
-      backgroundColor: colors.amberSoft,
+      backgroundColor: colors.lime,
+      borderWidth: 2.5,
+      borderColor: colors.borderStrong,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: spacing.xs,
+      ...stickerShadow(colors.borderStrong, 4, 4),
     },
     headline: {
       marginTop: spacing.xs,

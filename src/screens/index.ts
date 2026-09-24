@@ -1,11 +1,10 @@
-// Onboarding (mockup flow → track screen)
+// Onboarding — 5-step flow ending at Focus (Track removed in the redesign).
 export { WelcomeScreen } from './onboarding/WelcomeScreen';
 export { LanguageSelectionScreen } from './onboarding/LanguageSelectionScreen';
 export { EnableMicScreen } from './onboarding/EnableMicScreen';
 export { FirstScenarioScreen } from './onboarding/FirstScenarioScreen';
 export { ResultScreen } from './onboarding/ResultScreen';
 export { FocusScreen } from './onboarding/FocusScreen';
-export { TrackSelectionScreen } from './onboarding/TrackSelectionScreen';
 
 // Main tabs
 export { HomeScreen } from './main/HomeScreen';
@@ -16,13 +15,13 @@ export { SettingsScreen } from './main/SettingsScreen';
 // Drill flow
 export { DrillSessionScreen } from './drill/DrillSessionScreen';
 export { FeedbackScreen } from './drill/FeedbackScreen';
+export { EchoResultScreen } from './drill/EchoResultScreen';
+export { PhraseDrillScreen } from './drill/PhraseDrillScreen';
 export { SessionSummaryScreen } from './drill/SessionSummaryScreen';
 
 // Locked / coming-soon + paywall
-export { LiveConversationPrepScreen } from './locked/LiveConversationPrepScreen';
 export { EveningReviewScreen } from './locked/EveningReviewScreen';
 export { RecapScreen } from './RecapScreen';
-export { RehearsalScreen } from './RehearsalScreen';
 export { LiveRehearsalScreen } from './LiveRehearsalScreen';
 export { BeforeAfterScreen } from './BeforeAfterScreen';
 export { PaywallScreen } from './PaywallScreen';

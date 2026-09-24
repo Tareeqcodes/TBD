@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, Button, Tag, Icon, type IconName } from '../components';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { colors, radius, spacing, stickerShadow, useThemedStyles } from '../theme';
 import { formatReflex } from '../lib/metrics';
 import { computeRecap, RECAP_INTERVAL_DAYS } from '../lib/recap';
 import { ShareCard } from '../components/ShareCard';
@@ -118,13 +118,13 @@ function RecapStat({
     <View style={[styles.stat, highlight && styles.statHighlight]}>
       <View style={styles.statLabelRow}>
         {iconName ? (
-          <Icon name={iconName} size={13} color={highlight ? colors.accent : colors.textFaint} />
+          <Icon name={iconName} size={13} color={highlight ? colors.onLime : colors.textFaint} />
         ) : null}
-        <AppText variant="caption" color={colors.textMuted}>
+        <AppText variant="caption" color={highlight ? colors.onLime : colors.textMuted}>
           {iconName ? label : `${icon} ${label}`}
         </AppText>
       </View>
-      <AppText variant="title" color={highlight ? colors.accent : colors.text} style={styles.statValue}>
+      <AppText variant="title" color={highlight ? colors.onLime : colors.text} style={styles.statValue}>
         {value}
       </AppText>
     </View>
@@ -145,14 +145,15 @@ const makeStyles = () => StyleSheet.create({
     width: '48%',
     flexGrow: 1,
     backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    ...stickerShadow(colors.borderStrong),
+    borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.sm,
   },
   statHighlight: {
-    backgroundColor: colors.accentSoft,
-    borderColor: 'transparent',
+    backgroundColor: colors.lime,
   },
   statLabelRow: {
     flexDirection: 'row',

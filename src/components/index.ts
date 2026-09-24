@@ -1,7 +1,8 @@
 export { Screen } from './Screen';
 export { AppText } from './Text';
 export { Button } from './Button';
-export { Card } from './Card';
+export { Card, type CardTone } from './Card';
+export { WaveBars } from './WaveBars';
 export { Tag } from './Tag';
 export { Icon, type IconName } from './Icon';
 export { StatTile } from './StatTile';

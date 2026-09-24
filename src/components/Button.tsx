@@ -1,12 +1,13 @@
 import { ActivityIndicator, Animated, Pressable, StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { colors, radius, shadows, spacing, stickerShadow, useThemedStyles } from '../theme';
 import { usePressScale } from '../hooks/usePressScale';
 import { AppText } from './Text';
 import { Icon, type IconName } from './Icon';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-type Variant = 'primary' | 'secondary' | 'ghost';
+// primary = ink pill · lime = electric accent · secondary = outlined sticker · ghost = bare
+type Variant = 'primary' | 'secondary' | 'ghost' | 'lime';
 
 interface ButtonProps {
   label: string;
@@ -30,7 +31,8 @@ export function Button({
 }: ButtonProps) {
   const styles = useThemedStyles(makeStyles);
   const { style: pressStyle, onPressIn, onPressOut } = usePressScale();
-  const fg = variant === 'primary' ? colors.onAccent : colors.text;
+  const fg =
+    variant === 'primary' ? colors.onAccent : variant === 'lime' ? colors.onLime : colors.text;
   const blocked = disabled || loading;
   return (
     <AnimatedPressable
@@ -44,6 +46,7 @@ export function Button({
       style={[
         styles.base,
         variant === 'primary' && styles.primary,
+        variant === 'lime' && styles.lime,
         variant === 'secondary' && styles.secondary,
         variant === 'ghost' && styles.ghost,
         blocked && styles.disabled,
@@ -67,8 +70,8 @@ export function Button({
 
 const makeStyles = () => StyleSheet.create({
   base: {
-    minHeight: 54,
-    borderRadius: radius.md,
+    minHeight: 56,
+    borderRadius: radius.pill,
     paddingHorizontal: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
@@ -81,12 +84,16 @@ const makeStyles = () => StyleSheet.create({
   },
   primary: {
     backgroundColor: colors.accent,
-    ...shadows.sm,
+    ...shadows.lift,
+  },
+  lime: {
+    backgroundColor: colors.lime,
   },
   secondary: {
     backgroundColor: colors.surface,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: colors.borderStrong,
+    ...stickerShadow(colors.borderStrong),
   },
   ghost: {
     backgroundColor: 'transparent',
@@ -96,6 +103,7 @@ const makeStyles = () => StyleSheet.create({
   },
   disabled: {
     opacity: 0.4,
+    boxShadow: 'none',
     shadowOpacity: 0,
     elevation: 0,
   },

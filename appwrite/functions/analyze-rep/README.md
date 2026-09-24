@@ -13,9 +13,27 @@ retrieval speed (Claude `claude-opus-4-8`, structured JSON), then returns
 ## Required environment variables
 | Var | Purpose |
 |---|---|
-| `OPENAI_API_KEY` | Whisper transcription |
-| `ANTHROPIC_API_KEY` | Claude feedback |
+| `OPENAI_API_KEY` | Whisper transcription, and the OpenAI fallback below |
+| `ANTHROPIC_API_KEY` | Claude feedback (primary) |
 | `AUDIO_BUCKET_ID` | Storage bucket holding rep audio |
+
+### OpenAI fallback (optional)
+Every Claude call (rep grading, prompts, cheat sheet, converse, debrief) goes
+through one `callStructured()` helper. If Claude errors with a rate limit, an
+outage, or "credit balance too low", it retries the SAME request against
+OpenAI's Chat Completions API (same `OPENAI_API_KEY` already used for
+Whisper — no new secret needed) using the same JSON schema, so the response
+shape the app sees never changes. Genuine request bugs (bad schema, etc.)
+still surface as errors instead of silently falling back.
+
+| Var | Default | Purpose |
+|---|---|---|
+| `OPENAI_FALLBACK_MODEL` | `gpt-4o-mini` | Must support `response_format: json_schema` with `strict: true` on your account — verify this against your actual OpenAI account/tier before relying on it. |
+
+Each fallback logs `[<action>] Claude unavailable (...) — falling back to
+OpenAI` — check the function's logs if you want to know whether this is
+firing (a silent fallback could otherwise hide a Claude billing problem for
+weeks).
 
 ### Live rehearsal (LiveKit) — for the `mint_live_token` action
 The live-token minter is folded into this function (to stay within the free-tier

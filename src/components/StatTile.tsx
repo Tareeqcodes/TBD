@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { colors, radius, spacing, stickerShadow, useThemedStyles } from '../theme';
 import { AppText } from './Text';
 
 type Size = 'sm' | 'md' | 'lg';
@@ -66,9 +66,11 @@ const makeStyles = () =>
     tile: {
       flex: 1,
       backgroundColor: colors.surface,
-      borderRadius: radius.card,
+      borderRadius: radius.lg,
       padding: spacing.md,
       gap: spacing.xs,
-      ...shadows.card,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      ...stickerShadow(colors.borderStrong),
     },
   });

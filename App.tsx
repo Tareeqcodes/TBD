@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { DarkTheme, DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   useFonts,
-  PlusJakartaSans_400Regular,
-  PlusJakartaSans_500Medium,
-  PlusJakartaSans_600SemiBold,
-  PlusJakartaSans_700Bold,
-  PlusJakartaSans_800ExtraBold,
-} from '@expo-google-fonts/plus-jakarta-sans';
+  Gabarito_400Regular,
+  Gabarito_500Medium,
+  Gabarito_600SemiBold,
+  Gabarito_700Bold,
+  Gabarito_800ExtraBold,
+  Gabarito_900Black,
+} from '@expo-google-fonts/gabarito';
 import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
@@ -19,6 +20,7 @@ import { loadProgress, saveProgress, mergeProgress, startProgressSync, localSnap
 import { syncDailyReminder, configureNotifications } from './src/services/notifications';
 import { initPurchases } from './src/services/purchases';
 import { logEvent } from './src/services/analytics';
+import { flushPendingReps } from './src/services/repRetry';
 import { ThemeProvider, useTheme } from './src/theme';
 import { ToastProvider, ErrorBoundary } from './src/components';
 
@@ -55,11 +57,12 @@ function ThemedRoot({ ready }: { ready: boolean }) {
 
 export default function App() {
   const [fontsLoaded] = useFonts({
-    PlusJakartaSans_400Regular,
-    PlusJakartaSans_500Medium,
-    PlusJakartaSans_600SemiBold,
-    PlusJakartaSans_700Bold,
-    PlusJakartaSans_800ExtraBold,
+    Gabarito_400Regular,
+    Gabarito_500Medium,
+    Gabarito_600SemiBold,
+    Gabarito_700Bold,
+    Gabarito_800ExtraBold,
+    Gabarito_900Black,
     JetBrainsMono_500Medium,
     JetBrainsMono_700Bold,
   });
@@ -78,6 +81,17 @@ export default function App() {
   useEffect(() => {
     if (!hydrated) return;
     syncDailyReminder(useAppStore.getState().dailyReminderTime);
+  }, [hydrated]);
+
+  // Re-score any reps whose AI analysis failed earlier (offline / flaky network):
+  // once on open, and each time the app returns to the foreground. Best-effort.
+  useEffect(() => {
+    if (!hydrated) return;
+    void flushPendingReps();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void flushPendingReps();
+    });
+    return () => sub.remove();
   }, [hydrated]);
 
   // Once local state is loaded: get a silent anonymous identity, then reconcile

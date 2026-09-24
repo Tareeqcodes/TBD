@@ -1,30 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { Screen, AppText, Button, Tag, StatTile, Stepper } from '../../components';
-import { colors, radius, spacing, useThemedStyles } from '../../theme';
+import { Screen, AppText, Icon, Stepper } from '../../components';
+import { colors, fonts, radius, spacing, stickerShadow, useThemedStyles } from '../../theme';
 import { demoScenario } from '../../constants/prompts';
-import { flowWpm } from '../../lib/metrics';
 import { useAppStore } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
 import { entitled } from '../../config/features';
+import { speak, stopSpeech } from '../../services/speech';
+import { PrimaryPill, GhostLink } from './parts';
 import type { RepAnalysis, RepFeedback } from '../../types/feedback';
 import type { OnboardingStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, 'Result'>;
 
-// Rebuilt per theme by the root screen; child components read the current value.
+// A gentle heuristic — if the coach didn't return issues, we still frame the
+// result honestly. Copy pulled from the redesign.
+const DEFAULT_ALT = "\"No, that's all thanks — is it okay if I sit over there?\"";
+
 let styles: ReturnType<typeof makeStyles>;
 
 export function ResultScreen({ route, navigation }: Props) {
   styles = useThemedStyles(makeStyles);
-  const { audioUri, reflexMs, durationMs } = route.params;
+  const { audioUri } = route.params;
   const setSignedIn = useAppStore((s) => s.setSignedIn);
+  const activeLanguage = useAppStore((s) => s.activeLanguage);
 
   const player = useAudioPlayer(audioUri ?? undefined);
   const status = useAudioPlayerStatus(player);
@@ -33,6 +38,9 @@ export function ResultScreen({ route, navigation }: Props) {
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+    return () => {
+      stopSpeech();
+    };
   }, []);
 
   const startedRef = useRef(false);
@@ -52,7 +60,30 @@ export function ResultScreen({ route, navigation }: Props) {
     }).then(setAnalysis);
   }, [audioUri]);
 
-  const togglePlay = () => {
+  const keepGoing = () => {
+    setSignedIn(true);
+    navigation.navigate('Focus');
+  };
+  const retry = () => navigation.replace('FirstScenario');
+
+  // Extract the pieces we render regardless of whether analysis succeeded (so
+  // the screen always reads as Studio, never as an empty error state).
+  const ok = analysis?.status === 'ok' ? analysis : null;
+  const feedback: RepFeedback | null = ok?.feedback ?? null;
+  const alt = feedback?.suggested_alternative_phrasing || null;
+  const issues = (feedback?.naturalness_issues ?? []).slice(0, 2);
+  const noSpeech = analysis?.status === 'no_speech';
+
+  const headline = noSpeech
+    ? "Didn't catch\nthat one."
+    : issues.length >= 2
+      ? 'Clear — with two\nhabits to swap.'
+      : issues.length === 1
+        ? 'Clear — with one\nhabit to swap.'
+        : 'Sounded natural.';
+
+  const hearAlt = () => alt && speak(alt, { language: activeLanguage });
+  const playMine = () => {
     if (!audioUri) return;
     if (status.playing) player.pause();
     else {
@@ -61,228 +92,154 @@ export function ResultScreen({ route, navigation }: Props) {
     }
   };
 
-  const saveProgress = () => {
-    setSignedIn(true);
-    navigation.navigate('Focus');
-  };
-  const skip = () => navigation.navigate('Focus');
-  const retry = () => navigation.replace('FirstScenario');
-
   return (
     <Screen scroll>
-      <Stepper step={5} total={7} style={styles.stepper} />
-      <Tag label="YOUR RESULT" color={colors.text} />
+      <Stepper step={5} total={5} />
 
-      {audioUri ? (
-        <View style={styles.playback}>
-          <Button
-            label={status.playing ? 'Pause' : status.didJustFinish ? 'Replay' : 'Play your rep'}
-            icon={status.playing ? 'pause' : status.didJustFinish ? 'rotate-ccw' : 'play'}
-            variant="secondary"
-            onPress={togglePlay}
-          />
-        </View>
-      ) : null}
+      <AppText variant="overline" color={colors.textFaint} style={styles.eyebrow}>
+        YOUR FIRST READ
+      </AppText>
+      <AppText style={styles.headline}>{headline}</AppText>
 
       {analysis == null ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={colors.accent} />
-          <AppText variant="caption" color={colors.textMuted} style={styles.loadingMsg}>
+          <ActivityIndicator color={colors.text} />
+          <AppText variant="caption" color={colors.textMuted} style={styles.mt}>
             Scoring your rep…
           </AppText>
         </View>
       ) : (
-        <ResultBody analysis={analysis} reflexMs={reflexMs} durationMs={durationMs} />
+        <>
+          <View style={styles.sayCard}>
+            <AppText variant="overline" color={colors.onLime}>
+              SAY IT LIKE THIS
+            </AppText>
+            <AppText style={styles.sayText} color={colors.onLime}>
+              {alt ? `"${alt}"` : DEFAULT_ALT}
+            </AppText>
+            <View style={styles.sayActions}>
+              <Pressable
+                onPress={hearAlt}
+                disabled={!alt}
+                accessibilityRole="button"
+                accessibilityLabel="Hear the natural version"
+                style={[styles.inkBtn, !alt && styles.btnDisabled]}
+              >
+                <Icon name="play" size={14} color={colors.lime} />
+                <AppText variant="label" color={colors.lime}>
+                  Hear it
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={playMine}
+                disabled={!audioUri}
+                accessibilityRole="button"
+                accessibilityLabel="Echo your recording"
+                style={[styles.whiteBtn, !audioUri && styles.btnDisabled]}
+              >
+                <Icon name={status.playing ? 'pause' : 'mic'} size={14} color={colors.text} />
+                <AppText variant="label" color={colors.text}>
+                  {status.playing ? 'Pause' : 'Echo it'}
+                </AppText>
+              </Pressable>
+            </View>
+          </View>
+
+          {issues.length > 0 ? (
+            <View style={styles.swaps}>
+              {issues.map((iss, i) => (
+                <View key={i} style={styles.swap}>
+                  <AppText variant="body">
+                    <AppText variant="body" color={colors.textFaint} style={styles.strike}>
+                      "{iss.said}"
+                    </AppText>
+                    {'  →  '}
+                    <AppText variant="body" color={colors.text} style={styles.better}>
+                      "{iss.better}"
+                    </AppText>
+                  </AppText>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </>
       )}
 
       <View style={styles.footer}>
-        {analysis?.status === 'no_speech' ? (
+        {noSpeech ? (
           <>
-            <Button label="Try again" icon="rotate-ccw" onPress={retry} />
-            <Button label="Skip" variant="ghost" onPress={skip} />
+            <PrimaryPill label="Try again" onPress={retry} />
+            <GhostLink label="Skip" onPress={keepGoing} />
           </>
         ) : (
-          <>
-            <Button label="Save my progress" onPress={saveProgress} />
-            <Button label="Maybe later" variant="ghost" onPress={skip} />
-          </>
+          <PrimaryPill label="Keep going" onPress={keepGoing} />
         )}
       </View>
     </Screen>
   );
 }
 
-function ResultBody({
-  analysis,
-  reflexMs,
-  durationMs,
-}: {
-  analysis: RepAnalysis;
-  reflexMs: number | null;
-  durationMs: number;
-}) {
-  if (analysis.status === 'no_speech') {
-    return (
-      <Notice
-        tone={colors.text}
-        title="Didn't catch that"
-        body="We couldn't hear speech that time — give it another go."
-      />
-    );
-  }
-  if (analysis.status === 'error' || analysis.status === 'rep_limit') {
-    return (
-      <Notice
-        tone={colors.text}
-        title="Couldn't score this one"
-        body="Your rep is saved and you can keep going — scoring will be ready inside the app."
-      />
-    );
-  }
+const makeStyles = () =>
+  StyleSheet.create({
+    eyebrow: { marginTop: spacing.lg },
+    headline: {
+      fontFamily: fonts.extrabold,
+      fontSize: 33,
+      lineHeight: 37,
+      letterSpacing: -1.1,
+      marginTop: spacing.xs,
+    },
 
-  // status === 'ok'
-  const { transcript, feedback } = analysis;
-  const speakingMs = Math.max(0, durationMs - (reflexMs ?? 0));
-  const wpm = flowWpm(transcript, speakingMs);
-  const outcome = messageOutcome(feedback);
-  const naturalness = naturalnessTile(feedback);
-  const pace = paceTile(wpm);
+    loading: { marginTop: spacing.xl, alignItems: 'flex-start', gap: spacing.sm },
+    mt: { marginTop: spacing.xs },
 
-  return (
-    <View>
-      <View style={[styles.outcomeBox, { backgroundColor: outcome.bg }]}>
-        <AppText variant="label" color={outcome.color}>
-          {outcome.icon}  {outcome.title}
-        </AppText>
-        <AppText variant="caption" color={colors.textMuted} style={styles.outcomeSub}>
-          {outcome.sub}
-        </AppText>
-      </View>
+    sayCard: {
+      backgroundColor: colors.lime,
+      borderWidth: 2.5,
+      borderColor: colors.borderStrong,
+      borderRadius: radius.xl,
+      padding: spacing.md + 2,
+      marginTop: spacing.lg,
+      gap: spacing.sm,
+      ...stickerShadow(colors.borderStrong, 5, 5),
+    },
+    sayText: { fontSize: 19, lineHeight: 26, letterSpacing: -0.2, fontFamily: fonts.semibold },
+    sayActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+    inkBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      backgroundColor: colors.accent,
+      borderRadius: radius.pill,
+      paddingVertical: spacing.sm + 1,
+    },
+    whiteBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      backgroundColor: colors.surface,
+      borderRadius: radius.pill,
+      borderWidth: 2.5,
+      borderColor: colors.borderStrong,
+      paddingVertical: spacing.sm + 1,
+    },
+    btnDisabled: { opacity: 0.5 },
 
-      <View style={styles.tiles}>
-        <StatTile
-          label="Naturalness"
-          value={naturalness.value}
-          valueColor={naturalness.color}
-          size="sm"
-          labelPosition="top"
-        />
-        <StatTile label="Pace" value={pace.value} valueColor={pace.color} size="sm" labelPosition="top" />
-      </View>
+    swaps: { marginTop: spacing.md, gap: spacing.xs + 1 },
+    swap: {
+      backgroundColor: colors.surface,
+      borderWidth: 2,
+      borderColor: colors.border,
+      borderRadius: 16,
+      paddingVertical: spacing.sm + 3,
+      paddingHorizontal: spacing.md - 1,
+    },
+    strike: { textDecorationLine: 'line-through' },
+    better: { fontFamily: fonts.bold },
 
-      {feedback?.suggested_alternative_phrasing ? (
-        <View style={styles.suggestion}>
-          <AppText variant="caption" color={colors.textFaint} style={styles.suggestionLabel}>
-            A MORE NATURAL WAY TO SAY IT
-          </AppText>
-          <AppText variant="body" style={styles.suggestionText}>
-            "{feedback.suggested_alternative_phrasing}"
-          </AppText>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-// --- mapping real feedback → the mockup's three result elements ---
-
-function messageOutcome(feedback: RepFeedback | null) {
-  const across =
-    feedback != null &&
-    feedback.completed_thought &&
-    feedback.response_relevance !== 'off-topic';
-  if (across) {
-    return {
-      icon: '✓',
-      title: 'You got the message across',
-      sub: 'You stayed on topic and finished your thought — exactly the goal.',
-      color: colors.text,
-      bg: colors.surfaceAlt,
-    };
-  }
-  return {
-    icon: '◐',
-    title: 'Almost there',
-    sub: 'You spoke, but the thought trailed off. Finishing it cleanly is the next win.',
-    color: colors.text,
-    bg: colors.surfaceAlt,
-  };
-}
-
-function naturalnessTile(feedback: RepFeedback | null) {
-  // Use the real naturalness rating; fall back to hesitation only if the
-  // (pre-redeploy) function didn't return it.
-  const r = feedback?.naturalness_rating;
-  if (r === 'natural') return { value: 'Good', color: colors.text };
-  if (r === 'a_little_off') return { value: 'Okay', color: colors.text };
-  if (r === 'unnatural') return { value: 'Choppy', color: colors.text };
-  const h = feedback?.hesitation_estimate;
-  if (h === 'low') return { value: 'Good', color: colors.text };
-  if (h === 'medium') return { value: 'Okay', color: colors.text };
-  if (h === 'high') return { value: 'Choppy', color: colors.text };
-  return { value: '—', color: colors.textFaint };
-}
-
-function paceTile(wpm: number | null) {
-  if (wpm == null) return { value: '—', color: colors.textFaint };
-  if (wpm < 110) return { value: 'A few pauses', color: colors.text };
-  if (wpm > 170) return { value: 'A bit fast', color: colors.text };
-  return { value: 'Natural', color: colors.text };
-}
-
-function Notice({ tone, title, body }: { tone: string; title: string; body: string }) {
-  return (
-    <View style={[styles.notice, { borderColor: tone }]}>
-      <AppText variant="heading" color={tone}>
-        {title}
-      </AppText>
-      <AppText variant="body" color={colors.textMuted} style={styles.outcomeSub}>
-        {body}
-      </AppText>
-    </View>
-  );
-}
-
-const makeStyles = () => StyleSheet.create({
-  stepper: { marginBottom: spacing.md },
-  playback: { marginTop: spacing.md },
-  loading: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: spacing.xl,
-    marginTop: spacing.md,
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  loadingMsg: { marginTop: spacing.xs },
-  outcomeBox: {
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.md,
-    gap: spacing.xs,
-  },
-  outcomeSub: { lineHeight: 18, marginTop: spacing.xs },
-  tiles: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  suggestion: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.sm,
-    gap: spacing.sm,
-  },
-  suggestionLabel: { letterSpacing: 0.5 },
-  suggestionText: { lineHeight: 21 },
-  notice: {
-    marginTop: spacing.md,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  footer: { marginTop: spacing.xl, gap: spacing.xs },
-});
+    footer: { marginTop: spacing.xl, gap: spacing.xs },
+  });

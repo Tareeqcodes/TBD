@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
-import { Screen, AppText, Button, Tag, Icon } from '../../components';
-import { colors, fonts, radius, shadows, spacing, typography, useThemedStyles } from '../../theme';
+import { Screen, AppText, Button, Icon } from '../../components';
+import { colors, fonts, radius, spacing, stickerShadow, useThemedStyles } from '../../theme';
 import { speak, stopSpeech } from '../../services/speech';
 import { useAppStore } from '../../store/useAppStore';
 import { analyzeRep } from '../../services/repAnalysis';
@@ -22,27 +22,11 @@ import {
   fluencyScore,
   formatReflex,
 } from '../../lib/metrics';
-import { normalizePhrase } from '../../lib/phrasingMemory';
 import { entitled } from '../../config/features';
-import type { DrillMode, Language } from '../../store/useAppStore';
+import { CATEGORY_LABELS, type PromptCategory } from '../../constants/prompts';
+import type { DrillMode, Language, RepOutcome } from '../../store/useAppStore';
 import type { RepAnalysis, RepFeedback } from '../../types/feedback';
 import type { RootStackParamList } from '../../navigation/types';
-
-
-// Naturalness rating → headline tier (mirrors onboarding's Result screen).
-function naturalnessHero(rating: RepFeedback['naturalness_rating']): { label: string; color: string } {
-  if (rating === 'natural') return { label: 'Sounded natural', color: colors.text };
-  if (rating === 'a_little_off') return { label: 'A little off', color: colors.text };
-  return { label: 'Could sound more natural', color: colors.text };
-}
-
-const ISSUE_LABEL: Record<string, string> = {
-  wrong_collocation: 'word pairing',
-  wrong_preposition: 'preposition',
-  literal_translation: 'literal translation',
-  too_formal: 'too formal',
-  other: 'phrasing',
-};
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Feedback'>;
 
@@ -54,12 +38,13 @@ const LOADING_MESSAGES = [
   'Scoring your reflex…',
 ];
 
-// Disfluencies we always highlight; legitimate words like "like/so" are only
-// highlighted when Claude explicitly flagged them as fillers.
-const DISFLUENCIES = ['um', 'uh', 'uhh', 'umm', 'er', 'erm', 'ah', 'hmm', 'mm', 'mhm'];
+// Peach highlight for the said phrase inside the transcript (matches 5b).
+const PEACH = '#FFE2D4';
 
-// Rebuilt per theme by the root screen; child components read the current value
-// (React renders the parent — and this reassignment — before its children).
+// How long the auto-advance pill takes to fill in hands-free mode.
+const AUTO_ADVANCE_MS = 4200;
+
+// Rebuilt per theme by the root screen; child components read the current value.
 let styles: ReturnType<typeof makeStyles>;
 
 export function FeedbackScreen({ route, navigation }: Props) {
@@ -84,6 +69,11 @@ export function FeedbackScreen({ route, navigation }: Props) {
   const isSubscribed = useAppStore((s) => s.isSubscribed);
   const handsFree = useAppStore((s) => s.handsFreeModeEnabled);
   const feedbackLang = useAppStore((s) => s.activeLanguage);
+  // Snapshot the previous best BEFORE completeRep runs — used to render the
+  // "You were hesitating for X earlier" line on a personal-best rep.
+  const prevBestReflex = useRef<number | null>(
+    useAppStore.getState().byLang[useAppStore.getState().activeLanguage].bestReflexMs
+  ).current;
 
   const player = useAudioPlayer(audioUri ?? undefined);
   const status = useAudioPlayerStatus(player);
@@ -94,6 +84,8 @@ export function FeedbackScreen({ route, navigation }: Props) {
       : { kind: 'analysis', result: { status: 'error', message: 'no_audio' } }
   );
   const [loadingMsg, setLoadingMsg] = useState(LOADING_MESSAGES[0]);
+  // Pause the auto-advance (hands-free).
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
@@ -111,9 +103,24 @@ export function FeedbackScreen({ route, navigation }: Props) {
       category,
       userId: useAppStore.getState().userId,
       subscribed: entitled(useAppStore.getState().isSubscribed, 'unlimited_reps'),
-    }).then((result) => {
+    }).then(async (result) => {
       setState({ kind: 'analysis', result });
       if (result.status === 'rep_limit') logEvent('paywall_hit', { source: 'rep_cap' });
+      // Network/analysis failure → queue for background re-scoring.
+      if (result.status === 'error' && result.message !== 'no_audio' && audioUri) {
+        const durableUri = await persistRecording(audioUri).catch(() => audioUri);
+        useAppStore.getState().enqueuePendingRep({
+          language: feedbackLang,
+          audioUri: durableUri ?? audioUri,
+          promptText,
+          mode,
+          category,
+          reflexMs,
+          durationMs,
+          usedHint: usedHint ?? false,
+          ritual: ritual ?? false,
+        });
+      }
     });
   }, [audioUri, mode, promptIndex]);
 
@@ -127,28 +134,8 @@ export function FeedbackScreen({ route, navigation }: Props) {
     return () => clearInterval(id);
   }, [state.kind]);
 
-  const togglePlay = () => {
-    if (!audioUri) return;
-    if (status.playing) player.pause();
-    else {
-      if (status.didJustFinish) player.seekTo(0);
-      player.play();
-    }
-  };
-  const playLabel = status.playing ? 'Pause' : status.didJustFinish ? 'Replay' : 'Play your recording';
-  const playIcon = status.playing ? 'pause' : status.didJustFinish ? 'rotate-ccw' : 'play';
-
-  const tryAgain = () =>
-    navigation.replace('DrillSession', {
-      mode,
-      sessionLength,
-      promptIndex,
-      coachCategory,
-      ritual,
-      customPrompts,
-      sessionSeed,
-    });
   const goNext = () => {
+    stopSpeech();
     if (isLast) navigation.replace('SessionSummary', { mode, repsCompleted: totalPrompts });
     else
       navigation.replace('DrillSession', {
@@ -161,66 +148,42 @@ export function FeedbackScreen({ route, navigation }: Props) {
         sessionSeed,
       });
   };
-
-  // Feature 2 — hands-free: once feedback resolves, read the short encouragement
-  // note aloud (never the full naturalness detail), then auto-advance after a
-  // brief pause so a full warm-up runs without touching the screen.
   const goNextRef = useRef(goNext);
   goNextRef.current = goNext;
+
+  // Auto-play the natural rephrasing when analysis lands in hands-free mode —
+  // hearing how it should sound is the whole point of hands-free.
   useEffect(() => {
     if (!handsFree || state.kind !== 'analysis') return;
-    let cancelled = false;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const advance = () => {
-      if (cancelled) return;
-      cancelled = true;
-      goNextRef.current();
-    };
-    const scheduleAdvance = (delay: number) => {
-      timers.push(setTimeout(advance, delay));
-    };
-
-    const note =
-      state.result.status === 'ok' && state.result.feedback
-        ? state.result.feedback.encouragement_note
-        : '';
-
-    if (note) {
-      // Route through the voice seam (premium Cartesia → device fallback), same
-      // as the "Hear it" button — not raw expo-speech (which was always robotic).
-      stopSpeech();
-      void speak(note, {
-        language: feedbackLang,
-        onDone: () => {
-          scheduleAdvance(1500);
-        },
-      });
-      scheduleAdvance(12000); // safety: advance even if no TTS callback fires
-    } else {
-      scheduleAdvance(3000);
-    }
-
+    if (state.result.status !== 'ok' || !state.result.feedback) return;
+    const alt = state.result.feedback.suggested_alternative_phrasing;
+    if (!alt) return;
+    stopSpeech();
+    void speak(alt, { language: feedbackLang });
     return () => {
-      cancelled = true;
-      timers.forEach(clearTimeout);
       stopSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handsFree, state.kind]);
 
+  const promptCat = category as PromptCategory;
+  const setLabel =
+    coachCategory
+      ? `${CATEGORY_LABELS[coachCategory as PromptCategory] ?? 'SET'} · REP ${promptIndex + 1} / ${totalPrompts}`.toUpperCase()
+      : ritual
+        ? `MORNING · REP ${promptIndex + 1} / ${totalPrompts}`
+        : CATEGORY_LABELS[promptCat]
+          ? `${CATEGORY_LABELS[promptCat]} · REP ${promptIndex + 1} / ${totalPrompts}`.toUpperCase()
+          : `REP ${promptIndex + 1} / ${totalPrompts}`;
+
   return (
-    <Screen scroll>
-      {/* Playback — never blocked on the APIs */}
-      {audioUri ? (
-        <View style={styles.playback}>
-          <Button label={playLabel} icon={playIcon} variant="secondary" onPress={togglePlay} />
-          <AppText variant="caption" color={colors.textMuted}>
-            {status.isLoaded
-              ? `${status.currentTime.toFixed(1)}s / ${status.duration.toFixed(1)}s`
-              : 'Loading audio…'}
-          </AppText>
-        </View>
-      ) : null}
+    <Screen>
+      {/* Header — set/rep. Streak intentionally omitted per redesign. */}
+      <View style={styles.header}>
+        <AppText variant="caption" color={colors.textMuted} mono style={styles.setLabel}>
+          {setLabel}
+        </AppText>
+      </View>
 
       {state.kind === 'loading' ? (
         <View style={styles.loadingCard}>
@@ -237,21 +200,29 @@ export function FeedbackScreen({ route, navigation }: Props) {
           promptText={promptText}
           category={category}
           audioUri={audioUri}
+          player={player}
+          status={status}
           reflexMs={reflexMs}
           durationMs={durationMs}
           usedHint={usedHint}
           ritual={ritual}
+          prevBestReflex={prevBestReflex}
           isSubscribed={isSubscribed}
           onUpgrade={() => navigation.navigate('Paywall')}
         />
       )}
 
-      <View style={styles.footer}>
-        {audioUri ? (
-          <Button label="Try this one again" icon="rotate-ccw" variant="secondary" onPress={tryAgain} />
-        ) : null}
-        <Button label={isLast ? 'Finish session' : 'Next cue'} onPress={goNext} />
-      </View>
+      <View style={styles.footerSpacer} />
+
+      {/* Auto-advance bar — pause + Next cue (fills in hands-free). */}
+      <AdvanceBar
+        canAdvance={state.kind === 'analysis'}
+        handsFree={handsFree}
+        paused={paused}
+        onTogglePause={() => setPaused((p) => !p)}
+        onAdvance={() => goNextRef.current()}
+        finishing={isLast}
+      />
     </Screen>
   );
 }
@@ -263,10 +234,13 @@ function ResultBody({
   promptText,
   category,
   audioUri,
+  player,
+  status,
   reflexMs,
   durationMs,
   usedHint,
   ritual,
+  prevBestReflex,
   isSubscribed,
   onUpgrade,
 }: {
@@ -276,17 +250,19 @@ function ResultBody({
   promptText: string;
   category: string;
   audioUri: string | null;
+  player: ReturnType<typeof useAudioPlayer>;
+  status: ReturnType<typeof useAudioPlayerStatus>;
   reflexMs: number | null;
   durationMs: number;
   usedHint?: boolean;
   ritual?: boolean;
+  prevBestReflex: number | null;
   isSubscribed: boolean;
   onUpgrade: () => void;
 }) {
   if (result.status === 'no_speech') {
     return (
       <Notice
-        tone={colors.text}
         title="Didn't catch that"
         body="We couldn't hear speech in that one — give it another go. It won't count against your streak."
       />
@@ -296,9 +272,8 @@ function ResultBody({
     return (
       <View>
         <Notice
-          tone={colors.accent}
           title="That's today's free reps"
-          body="Come back tomorrow for more   or go unlimited to keep drilling now and unlock your full coaching detail."
+          body="Come back tomorrow for more — or go unlimited to keep drilling now and unlock your full coaching detail."
         />
         <Button label="See options" onPress={onUpgrade} style={styles.upgradeBtn} />
       </View>
@@ -306,13 +281,12 @@ function ResultBody({
   }
   if (result.status === 'error') {
     if (result.message === 'no_audio') {
-      return <Notice tone={colors.text} title="Analysis unavailable" body="No recording to analyze." />;
+      return <Notice title="Analysis unavailable" body="No recording to analyze." />;
     }
     return (
       <Notice
-        tone={colors.text}
-        title="Couldn't score this one"
-        body="This can happen on a shaky connection, give it another go."
+        title="Saved — we'll score this"
+        body="Looks like you're offline. Your rep is safe; we'll score it in the background and it'll show up in your Phrasebook automatically."
       />
     );
   }
@@ -326,12 +300,14 @@ function ResultBody({
       promptText={promptText}
       category={category}
       audioUri={audioUri}
+      player={player}
+      status={status}
       reflexMs={reflexMs}
       durationMs={durationMs}
       usedHint={usedHint}
       ritual={ritual}
+      prevBestReflex={prevBestReflex}
       isSubscribed={isSubscribed}
-      onUpgrade={onUpgrade}
     />
   );
 }
@@ -344,12 +320,13 @@ function Scorecard({
   promptText,
   category,
   audioUri,
+  player,
+  status,
   reflexMs,
   durationMs,
   usedHint,
   ritual,
-  isSubscribed,
-  onUpgrade,
+  prevBestReflex,
 }: {
   transcript: string;
   feedback: RepFeedback | null;
@@ -358,14 +335,16 @@ function Scorecard({
   promptText: string;
   category: string;
   audioUri: string | null;
+  player: ReturnType<typeof useAudioPlayer>;
+  status: ReturnType<typeof useAudioPlayerStatus>;
   reflexMs: number | null;
   durationMs: number;
   usedHint?: boolean;
   ritual?: boolean;
+  prevBestReflex: number | null;
   isSubscribed: boolean;
-  onUpgrade: () => void;
 }) {
-  // Pure metric computation.
+  // Pure metric computation (still used to score the rep in the store).
   const metrics = useMemo(() => {
     const speakingMs = Math.max(0, durationMs - (reflexMs ?? 0));
     const wpm = flowWpm(transcript, speakingMs);
@@ -378,19 +357,16 @@ function Scorecard({
   }, [transcript, feedback, reflexMs, durationMs]);
 
   const recordedRef = useRef(false);
-  const [coachTip, setCoachTip] = useState<string | null>(null);
-  const [showTranscript, setShowTranscript] = useState(false);
+  const [outcome, setOutcome] = useState<RepOutcome | null>(null);
   useEffect(() => {
     if (recordedRef.current) return;
     recordedRef.current = true;
     let cancelled = false;
     (async () => {
-      // Move the recording into durable storage so Before/After survives the OS
-      // clearing the cache. Best-effort — falls back to the cache uri.
       const durableUri = audioUri ? await persistRecording(audioUri) : null;
       if (cancelled) return;
       const store = useAppStore.getState();
-      const result = store.completeRep({
+      const res = store.completeRep({
         score: metrics.score,
         reflexMs,
         fillerCount: feedback?.filler_word_count ?? null,
@@ -405,10 +381,9 @@ function Scorecard({
         promptText,
         audioUri: durableUri,
       });
-      // Fold this rep's naturalness issues into the local phrasing memory.
+      setOutcome(res);
       store.recordRepPhrasings(feedback?.naturalness_issues ?? []);
-      // Celebrate a personal best or badge with a success buzz.
-      if (result.newBests.length > 0 || result.newBadges.length > 0) haptics.success();
+      if (res.newBests.length > 0 || res.newBadges.length > 0) haptics.success();
       logEvent('rep_completed', {
         mode,
         category,
@@ -417,247 +392,258 @@ function Scorecard({
         naturalness: feedback?.naturalness_rating ?? null,
         issues: feedback?.naturalness_issues?.length ?? 0,
       });
-      // Rare, cooldown-gated micro-coaching tip (Phase 3.4).
-      setCoachTip(store.consumeCoachTip());
     })();
     return () => {
       cancelled = true;
     };
   }, [metrics.score, reflexMs]);
 
-  const bestReflexMs = useAppStore((s) => s.byLang[s.activeLanguage].bestReflexMs);
+  const isPB = outcome?.newBests.includes('reflex') ?? false;
+  const bestReflex = useAppStore((s) => s.byLang[s.activeLanguage].bestReflexMs);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
-  // Phrasing memory → "seen before" counts for this rep's issue phrases.
-  const phrasingMemory = useAppStore((s) => s.phrasings);
-  const seenCounts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const p of phrasingMemory) m.set(normalizePhrase(p.said), p.count);
-    return m;
-  }, [phrasingMemory]);
-  const fillerSet = useMemo(() => {
-    const flagged = (feedback?.filler_words_used ?? []).map((w) => w.toLowerCase());
-    return new Set([...DISFLUENCIES, ...flagged]);
-  }, [feedback]);
 
-  // Guard against the old function shape (pre-redeploy) lacking naturalness fields.
-  const nat = feedback?.naturalness_rating ? naturalnessHero(feedback.naturalness_rating) : null;
+  // The single lead issue we highlight inline (matches 5b: one peach highlight
+  // in the transcript + one lime "Say ..." pill).
+  const leadIssue = feedback?.naturalness_issues?.[0] ?? null;
+
+  // Sub-line under the big reflex number.
+  const reflexSub = (() => {
+    if (reflexMs == null) return null;
+    if (isPB && prevBestReflex != null && prevBestReflex > reflexMs) {
+      return (
+        <AppText style={styles.heroSub} color="rgba(253,251,244,0.9)">
+          from cue to first word. You were hesitating for{' '}
+          <Text style={styles.heroStrike}>{formatReflex(prevBestReflex)}</Text> earlier.
+        </AppText>
+      );
+    }
+    if (isPB) {
+      return (
+        <AppText style={styles.heroSub} color="rgba(253,251,244,0.9)">
+          from cue to first word. Your fastest yet.
+        </AppText>
+      );
+    }
+    if (bestReflex != null && bestReflex !== reflexMs) {
+      return (
+        <AppText style={styles.heroSub} color="rgba(253,251,244,0.9)">
+          from cue to first word. Best: {formatReflex(bestReflex)}.
+        </AppText>
+      );
+    }
+    return (
+      <AppText style={styles.heroSub} color="rgba(253,251,244,0.9)">
+        from cue to first word.
+      </AppText>
+    );
+  })();
+
+  const togglePlay = () => {
+    if (!audioUri) return;
+    if (status.playing) player.pause();
+    else {
+      if (status.didJustFinish) player.seekTo(0);
+      player.play();
+    }
+  };
+  const audioDur =
+    status.isLoaded && status.duration > 0 ? `${status.duration.toFixed(1)}s` : null;
 
   return (
     <View>
-      {/* HERO: naturalness — the first thing the user reads */}
-      {feedback && nat ? (
-        <View style={styles.naturalHero}>
-          <Tag label="NATURALNESS" color={colors.text} />
-          <AppText variant="title" color={nat.color} style={styles.naturalRating}>
-            {nat.label}
-          </AppText>
-
-          {(() => {
-            const n = feedback.naturalness_issues?.length ?? 0;
-            return (
-              <View style={[styles.fixChip, { backgroundColor: n > 0 ? colors.surfaceAlt : colors.amberSoft }]}>
-                <Icon
-                  name={n > 0 ? 'tool' : 'check'}
-                  size={13}
-                  color={n > 0 ? colors.textMuted : colors.amber}
-                />
-                <AppText variant="label" color={n > 0 ? colors.textMuted : colors.amber}>
-                  {n > 0 ? `${n} phrasing${n === 1 ? '' : 's'} to fix` : 'All natural'}
-                </AppText>
-              </View>
-            );
-          })()}
-
-          {feedback.suggested_alternative_phrasing ? (
-            <View style={styles.rephrase}>
-              <AppText variant="caption" color={colors.textMuted} style={styles.rephraseLabel}>
-                A MORE NATURAL WAY TO SAY IT
+      {/* Reflex hero — ink card with corner lime glow. PB pill only when personal best. */}
+      <View style={styles.hero}>
+        <View style={styles.heroBlob} pointerEvents="none" />
+        <View style={styles.heroInner}>
+          {isPB ? (
+            <View style={styles.pbPill}>
+              <AppText variant="caption" color={colors.onLime} style={styles.pbText}>
+                PERSONAL BEST
               </AppText>
-              <AppText variant="body" style={styles.rephraseText}>
-                "{feedback.suggested_alternative_phrasing}"
-              </AppText>
-              {/* Feature 4: hear the natural rephrasing spoken (compare with your
-                  own recording above). Tap-to-play only — never auto-plays. */}
-              <HearItButton
-                text={feedback.suggested_alternative_phrasing}
-                language={activeLanguage}
-              />
             </View>
-          ) : null}
-
-          {(feedback.naturalness_issues?.length ?? 0) > 0 ? (
-            <View style={styles.issues}>
-              {feedback.naturalness_issues.slice(0, 3).map((iss, i) => {
-                const seen = seenCounts.get(normalizePhrase(iss.said)) ?? 0;
-                return (
-                  <View key={i} style={styles.issueRow}>
-                    <AppText variant="body">
-                      <AppText variant="body" color={colors.textFaint} style={styles.saidStrike}>
-                        "{iss.said}"
-                      </AppText>
-                      {'  →  '}
-                      <AppText variant="body" color={colors.text} style={styles.betterPhrase}>
-                        "{iss.better}"
-                      </AppText>
-                    </AppText>
-                    <View style={styles.issueMeta}>
-                      <AppText variant="caption" color={colors.textFaint}>
-                        {ISSUE_LABEL[iss.issue] ?? iss.issue}
-                      </AppText>
-                      {seen > 1 ? (
-                        <AppText variant="caption" color={colors.textFaint}>
-                          ↩ seen before ({seen}x)
-                        </AppText>
-                      ) : null}
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
-
-          {feedback.encouragement_note ? (
-            <AppText variant="body" color={colors.textMuted} style={styles.heroNote}>
-              {feedback.encouragement_note}
+          ) : (
+            <AppText variant="caption" color="rgba(253,251,244,0.55)" mono style={styles.pbLabel}>
+              REFLEX
             </AppText>
+          )}
+          <AppText style={styles.heroNum}>{formatReflex(reflexMs)}</AppText>
+          {reflexSub}
+        </View>
+      </View>
+
+      {/* WHAT YOU SAID — transcript with the lead issue highlighted + lime "Say" pill. */}
+      {transcript ? (
+        <View style={styles.saidCard}>
+          <View style={styles.saidTop}>
+            <AppText variant="caption" color={colors.textMuted} style={styles.saidLabel}>
+              WHAT YOU SAID
+            </AppText>
+            {audioUri ? (
+              <Pressable
+                onPress={togglePlay}
+                accessibilityRole="button"
+                accessibilityLabel={status.playing ? 'Pause your recording' : 'Play your recording'}
+                hitSlop={8}
+                style={styles.playRow}
+              >
+                <Icon name={status.playing ? 'pause' : 'play'} size={13} color={colors.text} />
+                <AppText variant="caption" color={colors.text} style={styles.playDur}>
+                  {audioDur ?? '—'}
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+          <HighlightedTranscript transcript={transcript} highlight={leadIssue?.said ?? null} />
+          {leadIssue?.better ? (
+            <View style={styles.correctionPill}>
+              <AppText variant="body" color={colors.onLime} style={styles.correctionText}>
+                Say "{leadIssue.better}"
+              </AppText>
+            </View>
           ) : null}
-        </View>
-      ) : (
-        <View style={styles.naturalHero}>
-          <Tag label="NATURALNESS" color={colors.text} />
-          <AppText variant="body" color={colors.textMuted} style={styles.naturalRating}>
-            The naturalness coach didn't respond this time your transcript and stats are below.
-          </AppText>
-        </View>
-      )}
-
-      {/* Reflex — the one headline metric, as a single mono line, no card */}
-      <AppText variant="label" color={colors.textMuted} mono style={styles.reflexLine}>
-        Reflex {formatReflex(reflexMs)}
-        {bestReflexMs != null ? `   ·   best ${formatReflex(bestReflexMs)}` : ''}
-      </AppText>
-
-      {/* Rare micro-coaching tip */}
-      {coachTip ? (
-        <View style={styles.coachCard}>
-          <AppText variant="overline" color={colors.textMuted}>
-            COACH
-          </AppText>
-          <AppText variant="body" style={styles.coachText}>
-            {coachTip}
-          </AppText>
         </View>
       ) : null}
 
-      {/* Transcript — tucked behind a toggle to keep the screen light */}
-      {transcript ? (
-        <View>
-          <Pressable onPress={() => setShowTranscript((v) => !v)} style={styles.transcriptToggle}>
-            <AppText variant="label" color={colors.textMuted}>
-              {showTranscript ? 'Hide transcript' : 'Show transcript'}
-            </AppText>
-            <Icon
-              name={showTranscript ? 'chevron-up' : 'chevron-down'}
-              size={16}
-              color={colors.textMuted}
-            />
-          </Pressable>
-          {showTranscript ? (
-            <View style={styles.transcriptCard}>
-              <HighlightedTranscript
-                transcript={transcript}
-                fillerSet={fillerSet}
-                issuePhrases={(feedback?.naturalness_issues ?? []).map((iss) => iss.said)}
-              />
-            </View>
-          ) : null}
+      {/* If the coach didn't return anything, still show the alt (design-safe fallback). */}
+      {!leadIssue && feedback?.suggested_alternative_phrasing ? (
+        <View style={[styles.saidCard, { marginTop: spacing.md }]}>
+          <AppText variant="caption" color={colors.textMuted} style={styles.saidLabel}>
+            SAY IT LIKE THIS
+          </AppText>
+          <AppText variant="body" style={styles.correctionInline}>
+            "{feedback.suggested_alternative_phrasing}"
+          </AppText>
         </View>
       ) : null}
     </View>
   );
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
+// Highlight the first `said`-issue phrase in peach, in-line inside the transcript.
 function HighlightedTranscript({
   transcript,
-  fillerSet,
-  issuePhrases,
+  highlight,
 }: {
   transcript: string;
-  fillerSet: Set<string>;
-  issuePhrases: string[];
+  highlight: string | null;
 }) {
-  // Highlight flagged naturalness phrases (warning) + fillers (red) inline.
-  const issues = Array.from(new Set(issuePhrases.map((p) => p.trim()).filter((p) => p.length > 1))).sort(
-    (a, b) => b.length - a.length
-  );
-  const issueLower = new Set(issues.map((p) => p.toLowerCase()));
-  const fillers = Array.from(fillerSet).filter(Boolean);
-  const alts = [...issues.map(escapeRe), ...fillers.map((w) => `\\b${escapeRe(w)}\\b`)];
-
-  if (alts.length === 0) {
-    return <Text style={[typography.body, styles.transcriptText]}>{transcript}</Text>;
-  }
-
-  const re = new RegExp(`(${alts.join('|')})`, 'gi');
-  const parts = transcript.split(re);
+  const parts = useMemo(() => {
+    if (!highlight) return [{ text: transcript, hit: false }];
+    const re = new RegExp(`(${highlight.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
+    return transcript.split(re).map((seg) => ({ text: seg, hit: seg.toLowerCase() === highlight.toLowerCase() }));
+  }, [transcript, highlight]);
   return (
-    <Text style={[typography.body, styles.transcriptText]}>
-      {parts.map((seg, i) => {
-        const low = (seg ?? '').toLowerCase().trim();
-        const isIssue = issueLower.has(low);
-        const isFiller = !isIssue && fillerSet.has(low.replace(/[^a-z']/g, ''));
-        return (
-          <Text key={i} style={isIssue ? styles.issuePhrase : isFiller ? styles.filler : undefined}>
-            {seg}
+    <AppText variant="body" style={styles.transcript}>
+      {parts.map((p, i) =>
+        p.hit ? (
+          <Text key={i} style={styles.hit}>
+            {p.text}
           </Text>
-        );
-      })}
-    </Text>
+        ) : (
+          <Text key={i}>{p.text}</Text>
+        )
+      )}
+    </AppText>
   );
 }
 
-// Feature 4 — a compact play/stop button that reads the natural rephrasing
-// aloud via TTS so the user can compare it with their own recording. Degrades
-// silently if TTS is unavailable (the button just resets its label).
-function HearItButton({ text, language }: { text: string; language: Language }) {
-  const [speaking, setSpeaking] = useState(false);
+// Bottom auto-advance bar: pause square + Next cue pill. In hands-free the pill
+// fills with lime over ~4s then auto-fires; label transitions to "Here we go"
+// near the end. In non-hands-free it's a static tap-to-advance pill.
+function AdvanceBar({
+  canAdvance,
+  handsFree,
+  paused,
+  onTogglePause,
+  onAdvance,
+  finishing,
+}: {
+  canAdvance: boolean;
+  handsFree: boolean;
+  paused: boolean;
+  onTogglePause: () => void;
+  onAdvance: () => void;
+  finishing: boolean;
+}) {
+  const fill = useRef(new Animated.Value(0)).current;
+  const [hereWeGo, setHereWeGo] = useState(false);
+  const advanceRef = useRef(onAdvance);
+  advanceRef.current = onAdvance;
 
-  useEffect(() => () => { stopSpeech(); }, []);
-
-  const toggle = () => {
-    if (speaking) {
-      stopSpeech();
-      setSpeaking(false);
+  useEffect(() => {
+    if (!canAdvance || !handsFree || paused) {
+      fill.stopAnimation();
       return;
     }
-    // Premium voice (ElevenLabs, cached) when configured; device TTS otherwise.
-    setSpeaking(true);
-    speak(text, { language, onDone: () => setSpeaking(false) });
-  };
+    setHereWeGo(false);
+    // Advance the fill from wherever it is (0 on first run, or where it was
+    // paused). Small ramp then a slower crawl gives it presence.
+    fill.stopAnimation((value) => {
+      Animated.timing(fill, {
+        toValue: 1,
+        duration: AUTO_ADVANCE_MS * (1 - value),
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) advanceRef.current();
+      });
+    });
+    // Flip the label to "Here we go" near the end.
+    const flipAt = AUTO_ADVANCE_MS * 0.82;
+    const flipTimer = setTimeout(() => setHereWeGo(true), flipAt);
+    return () => clearTimeout(flipTimer);
+  }, [canAdvance, handsFree, paused, fill]);
+
+  const label = finishing
+    ? handsFree && hereWeGo
+      ? 'Wrapping up'
+      : 'Finish session'
+    : handsFree && hereWeGo
+      ? 'Here we go'
+      : 'Next cue';
 
   return (
-    <Pressable
-      onPress={toggle}
-      accessibilityRole="button"
-      accessibilityLabel={speaking ? 'Stop' : 'Hear the natural version spoken'}
-      style={styles.hearBtn}
-    >
-      <Icon name={speaking ? 'square' : 'play'} size={14} color={colors.accent} />
-      <AppText variant="label" color={colors.accent}>
-        {speaking ? 'Stop' : 'Hear it spoken'}
-      </AppText>
-    </Pressable>
+    <View style={styles.advanceBar}>
+      {handsFree ? (
+        <Pressable
+          onPress={onTogglePause}
+          accessibilityRole="button"
+          accessibilityLabel={paused ? 'Resume auto-advance' : 'Pause auto-advance'}
+          hitSlop={8}
+          style={styles.pauseBtn}
+        >
+          <Icon name={paused ? 'play' : 'pause'} size={20} color={colors.text} />
+        </Pressable>
+      ) : null}
+      <Pressable
+        onPress={onAdvance}
+        disabled={!canAdvance}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        style={[styles.advancePill, !canAdvance && styles.advancePillDisabled]}
+      >
+        {handsFree ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.advanceFill,
+              {
+                width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+              },
+            ]}
+          />
+        ) : null}
+        <AppText variant="heading" color={colors.onAccent} style={styles.advanceLabel}>
+          {label}
+        </AppText>
+      </Pressable>
+    </View>
   );
 }
 
-function Notice({ tone, title, body }: { tone: string; title: string; body: string }) {
+function Notice({ title, body }: { title: string; body: string }) {
   return (
-    <View style={[styles.notice, { borderColor: tone }]}>
-      <AppText variant="heading" color={tone}>
-        {title}
-      </AppText>
+    <View style={styles.notice}>
+      <AppText variant="heading">{title}</AppText>
       <AppText variant="body" color={colors.textMuted} style={styles.noticeBody}>
         {body}
       </AppText>
@@ -665,189 +651,173 @@ function Notice({ tone, title, body }: { tone: string; title: string; body: stri
   );
 }
 
-const makeStyles = () => StyleSheet.create({
-  playback: {
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  loadingCard: {
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
-    padding: spacing.xl,
-    marginTop: spacing.md,
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  loadingMsg: { marginTop: spacing.xs },
+// Fixed ink for the hero (matches 5b's dark card on paper).
+const HERO_INK = '#171512';
+const HERO_LIME = '#C8F04A';
 
-  naturalHero: {
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    marginTop: spacing.md,
-    gap: spacing.sm,
-    ...shadows.md,
-  },
-  heroNote: {
-    marginTop: spacing.xs,
-    lineHeight: 21,
-  },
-  transcriptToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.md,
-    marginTop: spacing.sm,
-  },
-  reflexLine: {
-    marginTop: spacing.lg,
-    textAlign: 'center',
-  },
-  naturalRating: {
-    marginTop: spacing.xs,
-  },
-  fixChip: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    marginTop: spacing.xs,
-  },
-  saidStrike: {
-    textDecorationLine: 'line-through',
-  },
-  betterPhrase: {
-    fontFamily: fonts.medium,
-  },
-  rephrase: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-  },
-  rephraseLabel: {
-    letterSpacing: 0.5,
-  },
-  rephraseText: {
-    lineHeight: 22,
-  },
-  hearBtn: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.surface,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 1,
-    marginTop: spacing.sm,
-  },
-  issues: {
-    marginTop: spacing.sm,
-    gap: spacing.sm,
-  },
-  issueRow: {
-    gap: 2,
-  },
-  issueMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  hero: {
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    marginTop: spacing.md,
-  },
-  heroTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  heroRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
-    marginTop: spacing.xs,
-  },
-  heroScore: {
-    fontSize: 64,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -1,
-  },
-  heroSide: { flex: 1, gap: spacing.xs },
+const makeStyles = () =>
+  StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    setLabel: { letterSpacing: 1.2, fontFamily: fonts.mono },
 
-  noteCard: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    marginTop: spacing.md,
-  },
-  coachCard: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    marginTop: spacing.md,
-    gap: spacing.xs,
-  },
-  coachText: {
-    marginTop: spacing.xs,
-  },
-  note: { marginTop: spacing.md },
-  transcriptCard: {
-    backgroundColor: colors.surface,
-    ...shadows.card,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    marginTop: spacing.md,
-  },
-  transcriptText: {
-    color: colors.text,
-    marginTop: spacing.sm,
-  },
-  filler: {
-    color: colors.textFaint,
-    fontWeight: '700',
-  },
-  issuePhrase: {
-    color: colors.text,
-    backgroundColor: colors.surfaceAlt,
-    fontWeight: '700',
-  },
-  suggestion: {
-    marginTop: spacing.md,
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  upgradeBtn: { marginTop: spacing.md },
+    loadingCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      ...stickerShadow(colors.borderStrong),
+      borderRadius: radius.card,
+      padding: spacing.xl,
+      marginTop: spacing.md,
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    loadingMsg: { marginTop: spacing.xs },
 
-  notice: {
-    marginTop: spacing.md,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  noticeBody: { marginTop: spacing.xs },
+    // Ink hero — reflex number, PB pill, decorative corner lime blob.
+    hero: {
+      marginTop: spacing.md,
+      backgroundColor: HERO_INK,
+      borderRadius: 28,
+      padding: spacing.lg,
+      overflow: 'hidden',
+      position: 'relative',
+    },
+    heroBlob: {
+      position: 'absolute',
+      top: -40,
+      right: -30,
+      width: 150,
+      height: 150,
+      borderRadius: 999,
+      backgroundColor: 'rgba(200,240,74,0.14)',
+    },
+    heroInner: { position: 'relative' },
+    pbPill: {
+      alignSelf: 'flex-start',
+      backgroundColor: HERO_LIME,
+      borderRadius: radius.pill,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    pbText: { fontFamily: fonts.extrabold, letterSpacing: 1.2, fontSize: 11 },
+    pbLabel: { letterSpacing: 1.2 },
+    heroNum: {
+      color: HERO_LIME,
+      fontSize: 78,
+      lineHeight: 82,
+      letterSpacing: -4.5,
+      fontFamily: fonts.black,
+      marginTop: spacing.sm + 4,
+      includeFontPadding: false,
+    },
+    heroSub: { fontSize: 17, lineHeight: 25, marginTop: spacing.sm },
+    heroStrike: {
+      color: 'rgba(253,251,244,0.5)',
+      textDecorationLine: 'line-through',
+    },
 
-  footer: { marginTop: spacing.xl, gap: spacing.sm },
-});
+    // WHAT YOU SAID — sticker card.
+    saidCard: {
+      marginTop: spacing.md,
+      backgroundColor: colors.surface,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      borderRadius: 22,
+      paddingVertical: spacing.md - 2,
+      paddingHorizontal: spacing.md,
+      ...stickerShadow(colors.borderStrong, 5, 5),
+    },
+    saidTop: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    saidLabel: { letterSpacing: 1.4, fontFamily: fonts.extrabold, fontSize: 10.5 },
+    playRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingVertical: 4,
+    },
+    playDur: { fontFamily: fonts.bold, fontSize: 12.5 },
+    transcript: {
+      fontSize: 17,
+      lineHeight: 25,
+      color: colors.text,
+      marginTop: spacing.sm,
+    },
+    hit: {
+      backgroundColor: PEACH,
+      color: colors.text,
+      fontFamily: fonts.bold,
+    },
+    correctionPill: {
+      backgroundColor: colors.lime,
+      borderRadius: 14,
+      paddingVertical: 9,
+      paddingHorizontal: 12,
+      marginTop: spacing.sm + 2,
+    },
+    correctionText: { fontSize: 15.5, fontFamily: fonts.bold },
+    correctionInline: { marginTop: spacing.sm, fontSize: 17, lineHeight: 25, fontFamily: fonts.semibold },
+
+    // Bottom advance bar.
+    footerSpacer: { flex: 1 },
+    advanceBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginTop: spacing.sm,
+    },
+    pauseBtn: {
+      width: 58,
+      height: 58,
+      borderRadius: 999,
+      backgroundColor: colors.surface,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flex: 0,
+    },
+    advancePill: {
+      flex: 1,
+      minHeight: 58,
+      backgroundColor: colors.accent,
+      borderRadius: 999,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    advancePillDisabled: { opacity: 0.4 },
+    advanceFill: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(200,240,74,0.26)',
+    },
+    advanceLabel: { fontSize: 17 },
+
+    // Fallback notices (loading/error/no-speech).
+    notice: {
+      marginTop: spacing.md,
+      backgroundColor: colors.surface,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      gap: spacing.sm,
+      ...stickerShadow(colors.borderStrong),
+    },
+    noticeBody: { marginTop: spacing.xs },
+    upgradeBtn: { marginTop: spacing.md },
+  });
+
+// Silence unused type import when this file is re-checked outside RN context.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+type _Lang = Language;

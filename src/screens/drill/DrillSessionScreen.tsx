@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, Animated, Linking, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Tag, ProgressBar } from '../../components';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../../theme';
-import { SILENCE_DBFS } from '../../audio/config';
+import { AppText, WaveBars } from '../../components';
+import { fonts, radius, spacing } from '../../theme';
 import {
   getPrompt,
   getPromptCategory,
@@ -17,24 +17,20 @@ import { useAppStore } from '../../store/useAppStore';
 import { speak, stopSpeech } from '../../services/speech';
 import { logEvent } from '../../services/analytics';
 import { useDrillSession, type RepMeta } from '../../hooks/useDrillSession';
+import { formatClock } from '../../lib/metrics';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DrillSession'>;
 
-function formatTime(ms: number): string {
-  const s = Math.floor(ms / 1000);
-  return `0:${s.toString().padStart(2, '0')}`;
-}
-
-// Map dBFS metering (~-60..0) to a 0..1 level for the meter bar.
-function meterLevel(metering: number | undefined): number {
-  if (typeof metering !== 'number') return 0;
-  const floor = -60;
-  return Math.max(0, Math.min(1, (metering - floor) / -floor));
-}
+// The drill is a full-screen dark "instrument" — a focus surface, so it stays
+// dark in both light and dark themes. Colors are fixed, not from the palette.
+const INK = '#171512';
+const PAPER = '#FDFBF4';
+const LIME = '#C8F04A';
+const CORAL = '#FF7A4D';
+const MUTED = '#8C877C';
 
 // Feature 1 — recovery phrases the Stuck Helper offers when a user freezes.
-// One is picked at random per rep so it varies over time.
 const STUCK_PHRASES = [
   "Try starting with: 'What I mean is…'",
   "Try: 'The thing is…'",
@@ -42,28 +38,31 @@ const STUCK_PHRASES = [
   "Try: 'What I'm trying to say is…'",
 ];
 
-let styles: ReturnType<typeof makeStyles>;
-
 export function DrillSessionScreen({ route, navigation }: Props) {
-  styles = useThemedStyles(makeStyles);
-  const { mode, sessionLength, promptIndex = 0, coachCategory, ritual, customPrompts, sessionSeed = 0 } =
-    route.params;
+  const {
+    mode,
+    sessionLength,
+    promptIndex = 0,
+    coachCategory,
+    ritual,
+    customPrompts,
+    sessionSeed = 0,
+    echoTarget,
+  } = route.params;
+  const isEcho = typeof echoTarget === 'string' && echoTarget.length > 0;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const dailyPrompts = useAppStore((s) => s.byLang[s.activeLanguage].dailyPrompts);
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
   const handsFreeModeEnabled = useAppStore((s) => s.handsFreeModeEnabled);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
 
-  // --- EXPERIMENTAL (Phase 2b): pre-speech word-pairing hint. Deliberately
-  // isolated — remove this selector + the <hint> block below to revert, nothing
-  // else depends on it. A pre-speech hint may itself trigger the freeze it aims
-  // to prevent, so it's kept trivially removable. ---
+  // EXPERIMENTAL (Phase 2b): pre-speech word-pairing hint — trivially removable.
   const showPairingHint = useAppStore((s) =>
     s.phrasings.some((p) => p.issueType === 'wrong_collocation')
   );
 
-  // Prompt source priority: explicit custom list (rehearse / evening review) >
-  // coaching category > today's generated morning prompts (ritual) > seed pool.
+  // Prompt source priority: echo target > explicit custom list > coaching
+  // category > today's generated morning prompts (ritual) > seed pool.
   const ritualPrompts =
     ritual && dailyPrompts && dailyPrompts.date === new Date().toISOString().slice(0, 10)
       ? dailyPrompts.prompts
@@ -71,13 +70,15 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   const customList = customPrompts && customPrompts.length > 0 ? customPrompts : null;
 
   const total = customList ? customList.length : PROMPTS_PER_SESSION[sessionLength];
-  const promptText = customList
-    ? customList[promptIndex % customList.length]
-    : coachCategory
-      ? getCategoryPrompt(activeLanguage, mode, coachCategory, promptIndex, sessionSeed)
-      : ritualPrompts
-        ? seededPick(ritualPrompts, promptIndex, sessionSeed)
-        : getPrompt(activeLanguage, mode, promptIndex, sessionSeed);
+  const promptText = isEcho
+    ? echoTarget!
+    : customList
+      ? customList[promptIndex % customList.length]
+      : coachCategory
+        ? getCategoryPrompt(activeLanguage, mode, coachCategory, promptIndex, sessionSeed)
+        : ritualPrompts
+          ? seededPick(ritualPrompts, promptIndex, sessionSeed)
+          : getPrompt(activeLanguage, mode, promptIndex, sessionSeed);
   const promptCategory: string = customList
     ? 'unknown'
     : coachCategory
@@ -87,16 +88,28 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         : getPromptCategory(activeLanguage, mode, promptIndex, sessionSeed);
   const maxRecordingSeconds = MAX_RECORDING_SECONDS[mode];
 
-  // Reset the per-session score/reflex buffer at the start of a session.
+  // Reset the per-session score/reflex buffer at the start of a session (never
+  // for an echo re-record — that's a detour, not a new session).
   useEffect(() => {
-    if (promptIndex === 0) {
+    if (!isEcho && promptIndex === 0) {
       useAppStore.getState().startSession();
       logEvent('session_started', { mode, sessionLength, ritual: !!ritual, total });
     }
-  }, [promptIndex]);
+  }, [promptIndex, isEcho]);
+
+  // A late-firing recorder auto-stop (~1s after Exit) can otherwise call
+  // onComplete and push the user into Feedback → and, in hands-free, into the
+  // NEXT rep — after they've already navigated Home. Setting this ref on Exit
+  // makes any tail-end completion a no-op.
+  const exitedRef = useRef(false);
 
   const onComplete = useCallback(
     (uri: string | null, meta: RepMeta) => {
+      if (exitedRef.current) return; // ignore late completions after Exit
+      if (isEcho) {
+        navigation.replace('EchoResult', { target: echoTarget!, audioUri: uri });
+        return;
+      }
       navigation.replace('Feedback', {
         mode,
         sessionLength,
@@ -114,11 +127,10 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         sessionSeed,
       });
     },
-    [navigation, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, ritual, customPrompts, sessionSeed]
+    [navigation, isEcho, echoTarget, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, ritual, customPrompts, sessionSeed]
   );
 
   // Feature 2 — hands-free: read the prompt aloud, then start the countdown.
-  // Resolves on TTS done (with a safety timeout) so the rep never hangs.
   const prelude = useCallback(
     () =>
       new Promise<void>((resolve) => {
@@ -129,12 +141,10 @@ export function DrillSessionScreen({ route, navigation }: Props) {
           resolve();
         };
         try {
-          // Premium voice (ElevenLabs, cached) when available; device TTS otherwise.
           speak(promptText, { language: activeLanguage, onDone: finish });
         } catch {
           finish();
         }
-        // Safety net: continue even if no TTS callback fires (or TTS is absent).
         setTimeout(finish, 9000);
       }),
     [promptText, activeLanguage]
@@ -147,15 +157,13 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     prelude: handsFreeModeEnabled ? prelude : undefined,
   });
 
-  // Feature 1 — pick one recovery phrase per rep (varies across reps).
   const stuckPhrase = useMemo(
     () => STUCK_PHRASES[Math.floor(Math.random() * STUCK_PHRASES.length)],
     [promptIndex]
   );
 
   // Read the prompt aloud during the countdown (if enabled). Stop the moment
-  // recording starts so it never talks over the user, and on unmount. In
-  // hands-free mode the prelude already read it, so we skip the countdown read.
+  // recording starts so it never talks over the user, and on unmount.
   useEffect(() => {
     if (phase === 'recording') {
       stopSpeech();
@@ -170,137 +178,186 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     stopSpeech();
   }, []);
 
-  // --- Mic permission denied (Section 14 error state) -------------------
+  const onExit = () => {
+    // Cancel any in-flight completion + TTS so the user actually leaves — a
+    // late auto-stop after Exit was cascading into Feedback → next rep.
+    exitedRef.current = true;
+    stopSpeech();
+    if (isEcho) navigation.goBack();
+    else navigation.navigate('Main', { screen: 'Home' });
+  };
+
+  // Mic permission denied (Section 14 error state) — on the dark instrument.
   if (phase === 'denied') {
     return (
-      <Screen center>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <View style={styles.deniedBody}>
-          <AppText variant="display" center>
+          <AppText variant="display" center color={PAPER}>
             🎙️
           </AppText>
-          <AppText variant="title" center>
+          <AppText variant="title" center color={PAPER}>
             Microphone access is off
           </AppText>
-          <AppText variant="body" color={colors.textMuted} center>
-            This whole app is about speaking out loud. Enable the microphone in
-            Settings to start drilling.
+          <AppText variant="body" color={MUTED} center>
+            This whole app is about speaking out loud. Enable the microphone in Settings to start
+            drilling.
           </AppText>
         </View>
         <View style={styles.deniedFooter}>
-          <Button label="Open Settings" onPress={() => Linking.openSettings()} />
-          <Button
-            label="Go back"
-            variant="ghost"
-            onPress={() => navigation.goBack()}
-          />
+          <Pressable style={styles.limePill} onPress={() => Linking.openSettings()}>
+            <AppText variant="heading" color={INK}>
+              Open Settings
+            </AppText>
+          </Pressable>
+          <Pressable style={styles.exitBig} onPress={onExit}>
+            <AppText variant="label" color={MUTED}>
+              Go back
+            </AppText>
+          </Pressable>
         </View>
-      </Screen>
+      </SafeAreaView>
     );
   }
 
   const isRecording = phase === 'recording';
-  const progress = Math.min(1, elapsedMs / (maxRecordingSeconds * 1000));
 
   return (
-    <Screen>
-      <Tag label={`CUE ${promptIndex + 1} OF ${total}`} />
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {/* Header */}
+      <View style={styles.header}>
+        <AppText variant="overline" color={LIME} mono>
+          {isEcho ? 'ECHO IT' : `CUE ${promptIndex + 1} OF ${total}`}
+        </AppText>
+        <Pressable onPress={onExit} accessibilityRole="button" accessibilityLabel="Exit">
+          <AppText variant="label" color={MUTED}>
+            Exit
+          </AppText>
+        </Pressable>
+      </View>
 
-      {/* Transparent coaching framing (Phase 3.2) */}
-      {coachCategory ? (
+      {/* Coaching framing (non-echo) */}
+      {!isEcho && coachCategory ? (
         <View style={styles.coachBanner}>
-          <AppText variant="caption" color={colors.text}>
-            🎯 Themed around {CATEGORY_LABELS[coachCategory].toLowerCase()} — your trickiest
-            category lately.
+          <AppText variant="caption" color={PAPER}>
+            🎯 Themed around {CATEGORY_LABELS[coachCategory].toLowerCase()} — your trickiest category
+            lately.
           </AppText>
         </View>
       ) : null}
 
-      <View style={styles.promptArea}>
-        <AppText variant="title" center>
+      {/* Cue */}
+      <View style={styles.cueArea}>
+        {isEcho ? (
+          <AppText variant="overline" color={LIME} style={styles.echoLabel}>
+            SAY IT NATURALLY
+          </AppText>
+        ) : null}
+        <AppText variant="title" color={PAPER} style={styles.cueText}>
           {promptText}
         </AppText>
-        {/* EXPERIMENTAL (Phase 2b) — word-pairing hint; remove to revert. */}
-        {showPairingHint ? (
-          <AppText variant="caption" color={colors.textFaint} center style={styles.pairingHint}>
+        {!isEcho && showPairingHint ? (
+          <AppText variant="caption" color={MUTED} style={styles.pairingHint}>
             Watch your word pairings on this one.
           </AppText>
         ) : null}
       </View>
 
+      {/* Stage */}
       {phase === 'requesting' ? (
-        // Cue is already visible above while the mic prepares — so read-aloud
-        // never fires before the cue is on screen.
         <View style={styles.stage}>
-          <ActivityIndicator color={colors.accent} />
-          <AppText variant="caption" color={colors.textFaint} center style={styles.preparing}>
+          <ActivityIndicator color={LIME} />
+          <AppText variant="caption" color={MUTED} center>
             Getting the mic ready…
           </AppText>
         </View>
       ) : phase === 'countdown' ? (
         <View style={styles.stage}>
-          <View style={styles.ring}>
-            <AppText variant="display" color={colors.text} mono>
-              {countdownValue}
-            </AppText>
+          <View style={styles.countWrap}>
+            <RingPulse />
+            <RingPulse delay={750} />
+            <View style={styles.countDisc}>
+              <AppText color={INK} style={styles.countNum}>
+                {countdownValue}
+              </AppText>
+            </View>
           </View>
-          <AppText variant="caption" color={colors.textFaint} center>
-            Get ready — start speaking when the mic goes live.
+          <AppText variant="caption" color={MUTED} center>
+            Breathe. Speak when it turns green.
           </AppText>
         </View>
       ) : (
         <View style={styles.stage}>
           <View style={styles.recRow}>
-            <View style={styles.recDot} />
-            <AppText variant="heading" color={colors.record}>
-              Recording
+            <BlinkDot />
+            <AppText variant="label" color={CORAL} style={styles.listening}>
+              LISTENING
             </AppText>
-            <AppText variant="heading" color={colors.textMuted} mono>
-              {formatTime(elapsedMs)}
+            <AppText variant="label" color={MUTED} mono>
+              {formatClock(elapsedMs)}
             </AppText>
           </View>
-
-          {/* Live input level from metering */}
-          <View style={styles.meterTrack}>
-            <View
-              style={[
-                styles.meterFill,
-                {
-                  width: `${meterLevel(metering) * 100}%`,
-                  backgroundColor:
-                    (metering ?? -160) > SILENCE_DBFS
-                      ? colors.text
-                      : colors.textFaint,
-                },
-              ]}
-            />
-          </View>
-
-          {/* Progress toward the hard cap */}
-          <ProgressBar progress={progress} height={4} style={styles.progressBar} />
-          <AppText variant="caption" color={colors.textFaint} center>
+          <WaveBars paused={false} height={88} />
+          <AppText variant="caption" color={MUTED} center>
             {`Auto-stops on silence · max ${maxRecordingSeconds}s`}
           </AppText>
+          <Pressable style={styles.limePill} onPress={stop} accessibilityRole="button" accessibilityLabel="Done speaking">
+            <AppText variant="heading" color={INK}>
+              Done speaking
+            </AppText>
+          </Pressable>
         </View>
       )}
 
-      {/* Feature 1 — Stuck Helper: a gentle whisper, never a modal. It overlays
-          without blocking the mic or the Done button (pointerEvents none). */}
+      {/* Stuck Helper — a gentle whisper, never a modal. */}
       <StuckHint visible={stuck} phrase={stuckPhrase} />
-
-      <View style={styles.footer}>
-        <Button
-          label={isRecording ? 'Done speaking' : 'Get ready…'}
-          variant={isRecording ? 'primary' : 'secondary'}
-          onPress={stop}
-          disabled={!isRecording}
-        />
-      </View>
-    </Screen>
+    </SafeAreaView>
   );
 }
 
-// A subtle recovery-phrase card that slides up from the bottom while the user
-// is frozen, and fades away the instant speech resumes. Purely visual.
+// Two lime rings pulse outward behind the countdown number.
+function RingPulse({ delay = 0 }: { delay?: number }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(anim, { toValue: 1, duration: 1500, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim, delay]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.ring,
+        {
+          opacity: anim.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0] }),
+          transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.7] }) }],
+        },
+      ]}
+    />
+  );
+}
+
+// The coral "listening" dot blinks.
+function BlinkDot() {
+  const anim = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(anim, { toValue: 0.25, duration: 500, useNativeDriver: true }),
+        Animated.timing(anim, { toValue: 1, duration: 500, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim]);
+  return <Animated.View style={[styles.recDot, { opacity: anim }]} />;
+}
+
+// A subtle recovery-phrase card that slides up while the user is frozen.
 function StuckHint({ visible, phrase }: { visible: boolean; phrase: string }) {
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -318,48 +375,80 @@ function StuckHint({ visible, phrase }: { visible: boolean; phrase: string }) {
         styles.hintCard,
         {
           opacity: anim,
-          transform: [
-            { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) },
-          ],
+          transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) }],
         },
       ]}
     >
-      <AppText variant="caption" color={colors.textFaint} style={styles.hintLabel}>
+      <AppText variant="caption" color={LIME} style={styles.hintLabel}>
         FEELING STUCK? JUST START TALKING
       </AppText>
-      <AppText variant="label" color={colors.text}>
+      <AppText variant="label" color={PAPER}>
         {phrase}
       </AppText>
     </Animated.View>
   );
 }
 
-const makeStyles = () => StyleSheet.create({
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: INK,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   coachBanner: {
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.card,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: radius.md,
     padding: spacing.md,
     marginTop: spacing.md,
   },
-  promptArea: {
+  cueArea: {
     flex: 1,
     justifyContent: 'center',
   },
-  pairingHint: {
-    marginTop: spacing.sm,
-  },
+  echoLabel: { marginBottom: spacing.sm },
+  cueText: { fontSize: 26, lineHeight: 34 },
+  pairingHint: { marginTop: spacing.sm },
   stage: {
     gap: spacing.md,
     alignItems: 'center',
+    paddingBottom: spacing.md,
   },
-  ring: {
-    width: 140,
-    height: 140,
-    borderRadius: radius.pill,
-    borderWidth: 3,
-    borderColor: colors.accentSoft,
+  countWrap: {
+    width: 150,
+    height: 150,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  ring: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: radius.pill,
+    borderWidth: 3,
+    borderColor: LIME,
+  },
+  countDisc: {
+    width: 112,
+    height: 112,
+    borderRadius: radius.pill,
+    backgroundColor: LIME,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countNum: {
+    fontFamily: fonts.mono,
+    fontSize: 52,
+    lineHeight: 56,
+    color: INK,
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    includeFontPadding: false,
   },
   recRow: {
     flexDirection: 'row',
@@ -367,49 +456,34 @@ const makeStyles = () => StyleSheet.create({
     gap: spacing.sm,
   },
   recDot: {
-    width: 12,
-    height: 12,
+    width: 9,
+    height: 9,
     borderRadius: radius.pill,
-    backgroundColor: colors.record,
+    backgroundColor: CORAL,
   },
-  meterTrack: {
+  listening: { letterSpacing: 1.2 },
+  limePill: {
     alignSelf: 'stretch',
-    height: 10,
+    backgroundColor: LIME,
     borderRadius: radius.pill,
-    backgroundColor: colors.surfaceAlt,
-    overflow: 'hidden',
-  },
-  meterFill: {
-    height: '100%',
-    borderRadius: radius.pill,
-  },
-  progressBar: {
-    alignSelf: 'stretch',
-  },
-  footer: {
-    flex: 1,
-    justifyContent: 'flex-end',
+    paddingVertical: spacing.md + 1,
+    alignItems: 'center',
+    marginTop: spacing.xs,
   },
   hintCard: {
     position: 'absolute',
-    left: spacing.sm,
-    right: spacing.sm,
-    bottom: 96,
-    backgroundColor: colors.accentSoft,
+    left: spacing.lg,
+    right: spacing.lg,
+    bottom: 120,
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(255,255,255,0.14)',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     gap: 2,
-    ...shadows.md,
   },
-  hintLabel: {
-    letterSpacing: 0.5,
-  },
-  preparing: {
-    marginTop: spacing.md,
-  },
+  hintLabel: { letterSpacing: 0.8 },
   deniedBody: {
     flex: 1,
     justifyContent: 'center',
@@ -418,5 +492,10 @@ const makeStyles = () => StyleSheet.create({
   deniedFooter: {
     alignSelf: 'stretch',
     gap: spacing.sm,
+  },
+  exitBig: {
+    alignSelf: 'stretch',
+    paddingVertical: spacing.md,
+    alignItems: 'center',
   },
 });

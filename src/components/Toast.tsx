@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, radius, shadows, spacing, useThemedStyles } from '../theme';
+import { colors, radius, spacing, stickerShadow, useThemedStyles } from '../theme';
 import { AppText } from './Text';
 
 type ShowToast = (message: string) => void;
@@ -74,8 +74,10 @@ const makeStyles = () =>
       maxWidth: 420,
       backgroundColor: colors.text,
       borderRadius: radius.pill,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.sm + 2,
-      ...shadows.md,
+      ...stickerShadow(colors.borderStrong),
     },
   });

@@ -52,7 +52,7 @@
     "extra": {
       "appwriteEndpoint": "https://cloud.appwrite.io/v1",
       "appwriteProjectId": "6a7d94830005ae18d573",
-      "appwriteAudioBucketId": "6a93090e003c86e87e98",
+      "appwriteAudioBucketId": "tts_cache",
       "appwriteAnalyzeFunctionId": "6a93090e003c86e87e98",
       "appwriteTtsFunctionId": "6a9309ca002c726db68b",
       "liveRehearsalEnabled": "false",

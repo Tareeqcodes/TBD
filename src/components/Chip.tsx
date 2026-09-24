@@ -15,7 +15,7 @@ interface ChipProps {
 /** A selectable/label pill (scenario chips, filters). */
 export function Chip({ label, selected, onPress, icon, style }: ChipProps) {
   const styles = useThemedStyles(makeStyles);
-  const fg = selected ? colors.onAccent : colors.text;
+  const fg = selected ? colors.onLime : colors.text;
   return (
     <Pressable
       onPress={onPress}
@@ -40,14 +40,14 @@ const makeStyles = () =>
     chip: {
       backgroundColor: colors.surface,
       borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.border,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
     },
     chipSelected: {
-      backgroundColor: colors.accent,
-      borderColor: colors.accent,
+      backgroundColor: colors.lime,
+      borderColor: colors.borderStrong,
     },
     row: {
       flexDirection: 'row',

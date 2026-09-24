@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { colors, radius, spacing, useThemedStyles } from '../theme';
 import { AppText } from './Text';
 
@@ -19,9 +19,12 @@ interface SegmentedControlProps<T> {
   style?: StyleProp<ViewStyle>;
 }
 
+const PAD = spacing.xs;
+
 /**
- * A single-select pill segmented control. Consolidates the identical inline
- * segmented rows previously duplicated in Settings and ModePicker.
+ * A single-select pill segmented control. The lime indicator slides between
+ * options (spring) rather than snapping, so switching Quick/Standard etc. reads
+ * as one continuous motion.
  */
 export function SegmentedControl<T>({
   options,
@@ -32,8 +35,38 @@ export function SegmentedControl<T>({
   style,
 }: SegmentedControlProps<T>) {
   const styles = useThemedStyles(makeStyles);
+  const [trackW, setTrackW] = useState(0);
+  const n = options.length;
+  const itemW = trackW > 0 ? (trackW - PAD * 2) / n : 0;
+  const index = Math.max(
+    0,
+    options.findIndex((o) => o.value === value)
+  );
+
+  const tx = useRef(new Animated.Value(index)).current;
+  useEffect(() => {
+    Animated.spring(tx, {
+      toValue: index,
+      useNativeDriver: true,
+      friction: 9,
+      tension: 90,
+    }).start();
+  }, [index, tx]);
+
   return (
-    <View style={[bare ? styles.trackBare : styles.track, style]}>
+    <View
+      onLayout={(e) => setTrackW(e.nativeEvent.layout.width)}
+      style={[bare ? styles.trackBare : styles.track, style]}
+    >
+      {itemW > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.indicator,
+            { width: itemW, transform: [{ translateX: Animated.multiply(tx, itemW) }] },
+          ]}
+        />
+      ) : null}
       {options.map((opt, i) => {
         const active = opt.value === value;
         return (
@@ -43,9 +76,9 @@ export function SegmentedControl<T>({
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             accessibilityLabel={getA11yLabel ? getA11yLabel(opt) : opt.label}
-            style={[styles.item, active && styles.itemActive]}
+            style={styles.item}
           >
-            <AppText variant="label" color={active ? colors.onAccent : colors.textMuted}>
+            <AppText variant="label" color={active ? colors.onLime : colors.textMuted}>
               {opt.label}
             </AppText>
           </Pressable>
@@ -59,25 +92,31 @@ const makeStyles = () =>
   StyleSheet.create({
     track: {
       flexDirection: 'row',
-      backgroundColor: colors.surface,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: spacing.xs,
-      gap: spacing.xs,
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radius.pill,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
+      padding: PAD,
     },
     trackBare: {
       flexDirection: 'row',
-      padding: spacing.xs,
-      gap: spacing.xs,
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radius.pill,
+      padding: PAD,
+    },
+    indicator: {
+      position: 'absolute',
+      left: PAD,
+      top: PAD,
+      bottom: PAD,
+      borderRadius: radius.pill,
+      backgroundColor: colors.lime,
     },
     item: {
       flex: 1,
       paddingVertical: spacing.sm,
-      borderRadius: radius.sm,
+      borderRadius: radius.pill,
       alignItems: 'center',
-    },
-    itemActive: {
-      backgroundColor: colors.accent,
+      justifyContent: 'center',
     },
   });

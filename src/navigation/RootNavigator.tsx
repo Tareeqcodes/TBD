@@ -7,11 +7,11 @@ import { MainTabs } from './MainTabs';
 import {
   DrillSessionScreen,
   FeedbackScreen,
+  EchoResultScreen,
+  PhraseDrillScreen,
   SessionSummaryScreen,
-  LiveConversationPrepScreen,
   EveningReviewScreen,
   RecapScreen,
-  RehearsalScreen,
   LiveRehearsalScreen,
   BeforeAfterScreen,
   PaywallScreen,
@@ -59,23 +59,36 @@ export function RootNavigator() {
           />
           <Stack.Screen name="Feedback" component={FeedbackScreen} />
           <Stack.Screen
+            name="EchoResult"
+            component={EchoResultScreen}
+            options={{ gestureEnabled: false }}
+          />
+          <Stack.Screen
+            name="PhraseDrill"
+            component={PhraseDrillScreen}
+            options={{ gestureEnabled: false }}
+          />
+          <Stack.Screen
             name="SessionSummary"
             component={SessionSummaryScreen}
             options={{ gestureEnabled: false }}
           />
 
+          {/* No darkHeader — the redesigned Curveball flow (9a/9b/9c) owns its
+              own back affordances (a "Main" link on Start, a chevron on
+              Rehearsal), so a system header would just duplicate it. */}
+          <Stack.Screen name="EveningReview" component={EveningReviewScreen} />
+
+          {/* No darkHeader — the redesigned brief→live→done flow (10a-10d) owns
+              its own back/close affordances, and the live stage is a fixed-dark
+              focus surface a system header would sit awkwardly on top of.
+              gestureEnabled:false so a swipe-back can't skip the mic/TTS
+              cleanup that the in-screen exit paths do. */}
           <Stack.Screen
-            name="LiveConversationPrep"
-            component={LiveConversationPrepScreen}
-            options={darkHeader}
+            name="LiveRehearsal"
+            component={LiveRehearsalScreen}
+            options={{ gestureEnabled: false }}
           />
-          <Stack.Screen
-            name="EveningReview"
-            component={EveningReviewScreen}
-            options={darkHeader}
-          />
-          <Stack.Screen name="Rehearsal" component={RehearsalScreen} options={darkHeader} />
-          <Stack.Screen name="LiveRehearsal" component={LiveRehearsalScreen} options={darkHeader} />
 
           <Stack.Screen
             name="Recap"

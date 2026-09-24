@@ -8,14 +8,13 @@ import {
   FirstScenarioScreen,
   ResultScreen,
   FocusScreen,
-  TrackSelectionScreen,
 } from '../screens';
 import type { OnboardingStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<OnboardingStackParamList>();
 
-// Mockup flow: Welcome → Enable mic → First scenario → Result → Focus →
-// Track ("which sounds more like you") → main app.
+// Redesigned 5-step flow (Track removed, Focus moved after Result):
+// Welcome → Language → Enable mic → First scenario → Result → Focus → main app.
 export function OnboardingNavigator() {
   const colors = useColors();
   return (
@@ -23,6 +22,8 @@ export function OnboardingNavigator() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: colors.background },
+        animation: 'fade_from_bottom',
+        animationDuration: 260,
       }}
     >
       <Stack.Screen name="Welcome" component={WelcomeScreen} />
@@ -31,7 +32,6 @@ export function OnboardingNavigator() {
       <Stack.Screen name="FirstScenario" component={FirstScenarioScreen} />
       <Stack.Screen name="Result" component={ResultScreen} />
       <Stack.Screen name="Focus" component={FocusScreen} />
-      <Stack.Screen name="TrackSelection" component={TrackSelectionScreen} />
     </Stack.Navigator>
   );
 }

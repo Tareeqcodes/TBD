@@ -23,6 +23,11 @@ export interface ConvTurn {
   text: string;
 }
 
+// How hard the AI partner plays the scene — pushes back / raises objections
+// (Tough) vs. stays warm and agreeable (Easy). Sent straight to the backend's
+// converse() system prompt, so the difference is real, not cosmetic.
+export type Difficulty = 'Easy' | 'Realistic' | 'Tough';
+
 export interface ConverseResult {
   user_transcript: string;
   reply: string;
@@ -60,8 +65,8 @@ async function call(body: object): Promise<any | null> {
 }
 
 /** The partner's opening line (no audio). */
-export async function openingLine(scenario: string): Promise<string> {
-  const res = await call({ action: 'converse', scenario, history: [] });
+export async function openingLine(scenario: string, difficulty?: Difficulty): Promise<string> {
+  const res = await call({ action: 'converse', scenario, history: [], difficulty });
   return res?.reply || FALLBACK_LINES[getActiveLanguage()].opener;
 }
 
@@ -70,6 +75,7 @@ export async function converseTurn(args: {
   scenario: string;
   history: ConvTurn[];
   audioUri: string;
+  difficulty?: Difficulty;
 }): Promise<ConverseResult> {
   let audioBase64 = '';
   try {
@@ -82,6 +88,7 @@ export async function converseTurn(args: {
     scenario: args.scenario,
     history: args.history,
     audioBase64,
+    difficulty: args.difficulty,
   });
   if (res) {
     return {

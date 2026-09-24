@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Button, Card, Chip, type IconName } from '../../components';
-import { colors, radius, spacing, typography, useThemedStyles } from '../../theme';
+import { Screen, AppText, Icon, type IconName } from '../../components';
+import { colors, fonts, radius, spacing, stickerShadow, typography, useThemedStyles } from '../../theme';
 import { logEvent } from '../../services/analytics';
+import { entitled } from '../../config/features';
+import { useAppStore } from '../../store/useAppStore';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 
 type Props = CompositeScreenProps<
@@ -13,29 +15,35 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-// A few evocative starters that seed the input (kept short on purpose — the real
-// power is describing your own upcoming conversation).
-const EXAMPLES: { label: string; seed: string; icon: IconName }[] = [
-  { label: 'Job interview', seed: 'Job interview', icon: 'briefcase' },
-  { label: 'Tough feedback', seed: 'Giving difficult feedback to a coworker', icon: 'message-square' },
-  { label: 'Meeting the parents', seed: "Meeting my partner's parents", icon: 'users' },
+// Quiet seed chips that fill the input — the real power is describing your own
+// upcoming conversation.
+const SEEDS: { label: string; seed: string }[] = [
+  { label: 'Interview', seed: 'Job interview' },
+  { label: 'Feedback', seed: 'Giving difficult feedback to a coworker' },
+  { label: 'Saying no', seed: 'Saying no to a request at work' },
 ];
 
 let styles: ReturnType<typeof makeStyles>;
 
 // Intent-first practice: describe the real conversation you're nervous about and
-// we prep + rehearse THAT. Examples just seed the input; Evening Review is the
-// separate on-the-spot curveball drill.
+// we prep + rehearse THAT. One hero (the input); everything else is a hairline
+// row. "No time to write" holds the on-the-spot drills.
 export function PracticeLibraryScreen({ navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const [situation, setSituation] = useState('');
   const seed = situation.trim();
+  const streak = useAppStore((s) => s.streak.current);
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
 
   const prep = (text: string, source: string) => {
     const target = text.trim();
     if (!target) return;
-    logEvent('practice_library_tapped', { section: 'conversation_prep', item: source });
-    navigation.navigate('LiveConversationPrep', { scenario: target });
+    logEvent('practice_library_tapped', { section: 'live_rehearsal', item: source });
+    if (entitled(isSubscribed, 'live_rehearsal')) {
+      navigation.navigate('LiveRehearsal', { scenario: target });
+    } else {
+      navigation.navigate('Paywall', { context: 'live_rehearsal' });
+    }
   };
 
   const openReview = () => {
@@ -45,93 +53,222 @@ export function PracticeLibraryScreen({ navigation }: Props) {
 
   return (
     <Screen scroll>
-      <AppText variant="largeTitle" style={styles.title}>
-        What are you rehearsing?
-      </AppText>
-      <AppText variant="body" color={colors.textMuted} style={styles.subtitle}>
-        Describe a real conversation coming up get a quick cheat sheet, then rehearse it out loud.
-      </AppText>
-
-      <TextInput
-        value={situation}
-        onChangeText={setSituation}
-        placeholder="e.g. Salary review with my manager on Friday"
-        placeholderTextColor={colors.textFaint}
-        style={styles.input}
-        multiline
-        returnKeyType="done"
-        onSubmitEditing={() => prep(situation, 'custom')}
-        blurOnSubmit
-      />
-      <Button
-        label="Prep & rehearse"
-        icon="arrow-right"
-        onPress={() => prep(situation, 'custom')}
-        disabled={!seed}
-        style={styles.cta}
-      />
-
-      <AppText variant="overline" color={colors.textMuted} style={styles.tryLabel}>
-        NEED AN IDEA?
-      </AppText>
-      <View style={styles.chips}>
-        {EXAMPLES.map((e) => (
-          <Chip key={e.label} label={e.label} icon={e.icon} onPress={() => setSituation(e.seed)} />
-        ))}
+      {/* Quiet header */}
+      <View style={styles.header}>
+        <AppText variant="overline" color={colors.textFaint}>
+          PRACTICE
+        </AppText>
+        <AppText variant="caption" color={colors.textFaint} mono>
+          {streak} day streak
+        </AppText>
       </View>
 
-      <View style={styles.divider} />
-
-      <AppText variant="overline" color={colors.textMuted} style={styles.tryLabel}>
-        ON-THE-SPOT PRACTICE
+      <AppText variant="largeTitle" style={styles.title}>
+        What are you{'\n'}rehearsing?
       </AppText>
-      <Card
+     
+
+      {/* The one hero: the input card */}
+      <View style={styles.card}>
+        <TextInput
+          value={situation}
+          onChangeText={setSituation}
+          placeholder="Salary review with my manager on Friday"
+          placeholderTextColor={colors.textFaint}
+          style={styles.input}
+          multiline
+          returnKeyType="done"
+          onSubmitEditing={() => prep(situation, 'custom')}
+          blurOnSubmit
+        />
+        <View style={styles.divider} />
+        <View style={styles.cardRow}>
+          <View style={styles.seeds}>
+            {SEEDS.map((s) => (
+              <Pressable
+                key={s.label}
+                onPress={() => setSituation(s.seed)}
+                accessibilityRole="button"
+                accessibilityLabel={`Use example: ${s.label}`}
+                style={styles.seed}
+              >
+                <AppText variant="caption" color={colors.textMuted} style={styles.seedText}>
+                  {s.label}
+                </AppText>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable
+            onPress={() => prep(situation, 'custom')}
+            disabled={!seed}
+            accessibilityRole="button"
+            accessibilityLabel="Prep and rehearse"
+            style={[styles.submit, !seed && styles.submitDisabled]}
+          >
+            <Icon name="arrow-right" size={20} color={colors.onLime} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* On-the-spot drills — hairline rows, no cards. Speed round intentionally
+          NOT listed here: Home's Tap-to-speak is the same drill, so duplicating
+          it in Practice was just noise. */}
+      <AppText variant="overline" color={colors.textFaint} style={styles.sectionLabel}>
+        NO TIME TO WRITE
+      </AppText>
+      <PracticeRow
         icon="zap"
-        title="Curveball Practice"
-        subtitle="React to surprise challenges  think on your feet and stay natural under pressure."
+        tone="coral"
+        title="Curveballs"
+        sub="Surprise questions, no warning."
         onPress={openReview}
       />
     </Screen>
   );
 }
 
+function PracticeRow({
+  icon,
+  tone,
+  title,
+  sub,
+  onPress,
+}: {
+  icon: IconName;
+  tone?: 'coral';
+  title: string;
+  sub: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${sub}`}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
+      <View style={[styles.rowIcon, tone === 'coral' ? styles.rowIconCoral : styles.rowIconNeutral]}>
+        <Icon name={icon} size={18} color={tone === 'coral' ? colors.onLime : colors.text} />
+      </View>
+      <View style={styles.rowText}>
+        <AppText variant="heading" style={styles.rowTitle}>
+          {title}
+        </AppText>
+        <AppText variant="caption" color={colors.textMuted}>
+          {sub}
+        </AppText>
+      </View>
+      <Icon name="chevron-right" size={18} color={colors.textFaint} />
+    </Pressable>
+  );
+}
+
 const makeStyles = () =>
   StyleSheet.create({
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
     title: {
-      marginTop: spacing.sm,
+      marginTop: spacing.lg,
     },
     subtitle: {
-      marginTop: spacing.xs,
+      marginTop: spacing.sm,
       lineHeight: 22,
+      maxWidth: 320,
+    },
+    // The single stickered element on the screen.
+    card: {
+      backgroundColor: colors.surface,
+      borderWidth: 2.5,
+      borderColor: colors.borderStrong,
+      borderRadius: radius.xl,
+      padding: spacing.md + 2,
+      marginTop: spacing.xl,
+      ...stickerShadow(colors.borderStrong, 5, 5),
     },
     input: {
       ...typography.body,
+      fontSize: 17,
+      lineHeight: 25,
       color: colors.text,
-      backgroundColor: colors.surface,
-      borderRadius: radius.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
-      marginTop: spacing.lg,
-      minHeight: 84,
+      minHeight: 52,
+      padding: 0,
       textAlignVertical: 'top',
     },
-    cta: {
-      marginTop: spacing.md,
+    divider: {
+      height: 2,
+      backgroundColor: colors.border,
+      marginVertical: spacing.md - 2,
     },
-    tryLabel: {
-      marginTop: spacing.xl,
-      marginBottom: spacing.sm,
+    cardRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 2,
     },
-    chips: {
+    seeds: {
+      flex: 1,
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: spacing.sm,
+      gap: spacing.xs + 2,
     },
-    divider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+    seed: {
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.md - 4,
+      paddingVertical: spacing.xs + 2,
+    },
+    seedText: {
+      fontFamily: fonts.bold,
+    },
+    submit: {
+      width: 48,
+      height: 48,
+      borderRadius: radius.pill,
+      backgroundColor: colors.lime,
+      borderWidth: 2.5,
+      borderColor: colors.borderStrong,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    submitDisabled: {
+      opacity: 0.45,
+    },
+    sectionLabel: {
       marginTop: spacing.xl,
+      marginBottom: spacing.xs,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingVertical: spacing.md,
+      borderTopWidth: 2,
+      borderTopColor: colors.border,
+    },
+    rowPressed: {
+      opacity: 0.6,
+    },
+    rowIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flex: 0,
+    },
+    rowIconCoral: {
+      backgroundColor: colors.coral,
+    },
+    rowIconNeutral: {
+      backgroundColor: colors.surfaceAlt,
+    },
+    rowText: {
+      flex: 1,
+      gap: 1,
+    },
+    rowTitle: {
+      fontSize: 16,
     },
   });

@@ -15,6 +15,8 @@ export interface LivePersona {
   name: string;
   /** The role the partner plays, shown in the call header. */
   role: string;
+  /** What the user is going into this conversation wanting — shown in the Brief. */
+  goal: string;
   /** How the partner behaves. Handed to the LLM server-side (Stage 2). */
   systemPrompt: string;
   /** First thing the partner says, per practice language. */
@@ -29,6 +31,7 @@ const JOB_INTERVIEW: LivePersona = {
   seed: 'Job interview',
   name: 'Alex',
   role: 'Hiring manager',
+  goal: 'The job — and to sound confident doing it.',
   systemPrompt:
     "You are Alex, a warm but focused hiring manager conducting a job interview. " +
     "Keep your turns short and conversational (1–2 sentences) so the candidate does " +
@@ -51,6 +54,7 @@ function genericPersona(seed: string): LivePersona {
     seed,
     name: 'Partner',
     role: label,
+    goal: 'To get through it, comfortably, in your own words.',
     systemPrompt:
       `The user wants to rehearse this real situation: "${label}". ` +
       'Play the OTHER person in it — figure out who the counterpart is (their ' +

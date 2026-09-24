@@ -42,15 +42,16 @@ const makeStyles = () =>
     row: {
       flexDirection: 'row',
       gap: spacing.xs + 1,
+      marginTop: spacing.xs,
     },
     seg: {
       width: 14,
       height: 6,
       borderRadius: radius.pill,
-      backgroundColor: colors.accentSoft,
+      backgroundColor: colors.surfaceAlt,
     },
     segActive: {
-      backgroundColor: colors.amber,
+      backgroundColor: colors.text,
     },
     segCurrent: {
       width: 34,

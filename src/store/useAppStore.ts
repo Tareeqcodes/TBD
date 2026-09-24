@@ -13,6 +13,7 @@ import { BADGE_RULES, type BadgeId } from '../lib/badges';
 import { coachTipFor } from '../lib/coaching';
 import {
   applyRepToPhrasings,
+  normalizePhrase,
   type PhrasingMemory,
   type RepIssue,
   type RepPhrasingChange,
@@ -26,8 +27,8 @@ export type DrillMode = 'speed_round' | 'sentence_completion';
 // English). Threaded into every prompt/transcription/grading call.
 export type Language = 'en' | 'es';
 export type Track = 'fluent' | 'anxiety';
-export type Focus = 'everyday' | 'work' | 'travel';
-export type SessionLength = 'quick' | 'standard';
+export type Focus = 'work' | 'social' | 'hard';
+export type SessionLength = 'quick' | 'standard' | 'long' | 'deep' | 'marathon';
 // UI appearance: follow the OS ('system') or force a scheme.
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -89,6 +90,24 @@ export interface RepInput {
   ritual?: boolean;
 }
 
+// A rep whose AI scoring failed (usually offline / a flaky connection). Persisted
+// so the recording + its context survive an app restart, and re-scored in the
+// background so feedback is never silently lost.
+export interface PendingRep {
+  id: string;
+  language: Language;
+  audioUri: string; // durable (persistRecording'd) file uri
+  promptText: string;
+  mode: DrillMode;
+  category: string;
+  reflexMs: number | null;
+  durationMs: number;
+  usedHint: boolean;
+  ritual: boolean;
+  createdAt: string;
+  attempts: number;
+}
+
 export interface RepOutcome {
   xpGained: number;
   totalXp: number;
@@ -114,6 +133,10 @@ export interface SessionOutcome {
   isComeback: boolean;
   isStreakBest: boolean;
   milestone: Milestone | null;
+  /** A streak freeze was auto-spent this session to bridge a single missed day. */
+  frozen: boolean;
+  /** Freezes remaining after this session (for UI). */
+  freezesLeft: number;
 }
 
 // Gamification fields SHARED across languages (one JSON blob in the cloud).
@@ -156,7 +179,7 @@ interface AppState {
   // Identity (no login — userId is a silent anonymous session id)
   hasCompletedOnboarding: boolean;
   track: Track | null;
-  focus: Focus | null;
+  focus: Focus[];
   isSignedIn: boolean;
   userId: string | null;
 
@@ -178,6 +201,8 @@ interface AppState {
   // Progress — SHARED across languages (one habit, persisted + cloud-synced)
   streak: StreakState;
   activeDays: string[];
+  /** Streak freezes on hand — auto-spent to bridge a single missed day. */
+  streakFreezes: number;
 
   // Gamification — SHARED across languages (persisted + cloud-synced)
   xp: number;
@@ -194,6 +219,8 @@ interface AppState {
   // Local phrasing memory — a persisted tally of unnatural phrases (Phase 2),
   // shared across languages, capped at 100. No cloud sync.
   phrasings: PhrasingMemory[];
+  // Reps whose AI scoring failed (offline) — re-scored in the background.
+  pendingReps: PendingRep[];
 
   // Adaptive coaching — micro-coaching cooldown (shared)
   lastTipShownReps: number;
@@ -214,7 +241,7 @@ interface AppState {
 
   // --- actions ---
   setTrack: (track: Track) => void;
-  setFocus: (focus: Focus) => void;
+  setFocus: (focus: Focus[]) => void;
   setActiveLanguage: (language: Language) => void;
   setLanguages: (languages: Language[]) => void;
   setSignedIn: (value: boolean) => void;
@@ -242,6 +269,29 @@ interface AppState {
   completeRep: (input: RepInput) => RepOutcome;
   /** Fold a rep's naturalness issues into the local phrasing memory. */
   recordRepPhrasings: (issues: RepIssue[]) => RepPhrasingChange;
+  /**
+   * Credit a deliberate practice of a slippery phrase (the "Drill your slippery
+   * phrases" session): bumps its fixedCount so it graduates toward "owned".
+   */
+  reinforcePhrasing: (said: string) => void;
+
+  // --- Offline scoring queue ---------------------------------------------
+  /** Queue a rep whose scoring failed, so it can be re-scored later. */
+  enqueuePendingRep: (
+    rep: Omit<PendingRep, 'id' | 'createdAt' | 'attempts'>
+  ) => void;
+  /** Remove a queued rep (scored, or given up on). */
+  resolvePendingRep: (id: string) => void;
+  /** Note another failed re-score attempt (for give-up capping). */
+  bumpPendingAttempt: (id: string) => void;
+  /**
+   * Fold a re-scored (previously-queued) rep into DURABLE progress only —
+   * repLog, bests, histories, totalReps, phrasings. Deliberately does NOT touch
+   * the live-session buffers / combo / streak, so a background flush can't
+   * corrupt an in-progress or future session's stats.
+   */
+  applyRetroRep: (input: RepInput, language: Language, issues: RepIssue[]) => void;
+
   /** Apply daily streak math + session badges once a session finishes. */
   registerSessionCompleted: () => SessionOutcome;
   /** Mark the current recap as viewed (resets the 7-day recap cadence). */
@@ -249,7 +299,6 @@ interface AppState {
   /** Return a rare micro-coaching tip (cooldown-gated), or null. */
   consumeCoachTip: () => string | null;
 
-  resetOnboarding: () => void; // dev helper
   /** Wipe ALL local data back to a fresh-install state (for "Delete my data"). */
   deleteAllData: () => void;
 }
@@ -257,7 +306,13 @@ interface AppState {
 const FREE_REPS_PER_DAY = 5;
 const HISTORY_CAP = 30;
 
+// Streak freeze: free & automatic. Hold up to MAX; earn +1 every EARN_EVERY
+// active days; a single missed day auto-spends one to keep the streak alive.
+const MAX_FREEZES = 2;
+const FREEZE_EARN_EVERY = 5;
+
 const initialStreak: StreakState = { current: 0, longest: 0, lastActiveDate: null };
+const twoDaysAgoISO = () => new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const yesterdayISO = () => new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -267,7 +322,7 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
       hasCompletedOnboarding: false,
       track: null,
-      focus: null,
+      focus: [],
       isSignedIn: false,
       userId: null,
 
@@ -285,6 +340,7 @@ export const useAppStore = create<AppState>()(
 
       streak: initialStreak,
       activeDays: [],
+      streakFreezes: 0,
 
       xp: 0,
       badges: [],
@@ -297,6 +353,7 @@ export const useAppStore = create<AppState>()(
       byLang: { en: emptyLangProgress(), es: emptyLangProgress() },
       lastTipShownReps: 0,
       phrasings: [],
+      pendingReps: [],
 
       combo: 0,
       sessionXp: 0,
@@ -386,6 +443,92 @@ export const useAppStore = create<AppState>()(
         ];
         set({ phrasings: next, sessionPhrasingChanges });
         return change;
+      },
+
+      reinforcePhrasing: (said) => {
+        const norm = normalizePhrase(said);
+        const now = new Date().toISOString();
+        set((s) => ({
+          phrasings: s.phrasings.map((p) =>
+            normalizePhrase(p.said) === norm
+              ? { ...p, fixedCount: p.fixedCount + 1, lastSeen: now }
+              : p
+          ),
+        }));
+      },
+
+      enqueuePendingRep: (rep) =>
+        set((s) => ({
+          pendingReps: [
+            ...s.pendingReps,
+            {
+              ...rep,
+              id: `${Date.now()}-${Math.round(Math.random() * 1e6)}`,
+              createdAt: new Date().toISOString(),
+              attempts: 0,
+            },
+          ].slice(-20), // never let the queue grow unbounded
+        })),
+
+      resolvePendingRep: (id) =>
+        set((s) => ({ pendingReps: s.pendingReps.filter((p) => p.id !== id) })),
+
+      bumpPendingAttempt: (id) =>
+        set((s) => ({
+          pendingReps: s.pendingReps.map((p) =>
+            p.id === id ? { ...p, attempts: p.attempts + 1 } : p
+          ),
+        })),
+
+      applyRetroRep: (input, language, issues) => {
+        const s = get();
+        const lp = s.byLang[language] ?? emptyLangProgress();
+        const { score, reflexMs } = input;
+        const newBestReflex =
+          reflexMs != null && (lp.bestReflexMs == null || reflexMs < lp.bestReflexMs);
+        const newBestFluency =
+          score != null && (lp.bestFluencyScore == null || score > lp.bestFluencyScore);
+
+        const entry: RepLogEntry = {
+          id: `${Date.now()}-${Math.round(Math.random() * 1e6)}`,
+          createdAt: new Date().toISOString(),
+          mode: input.mode ?? 'speed_round',
+          category: input.category ?? 'unknown',
+          promptText: input.promptText ?? '',
+          score,
+          reflexMs,
+          hesitation: input.hesitation ?? null,
+          fillerCount: input.fillerCount ?? 0,
+          fillerWords: input.fillerWords ?? [],
+          audioUri: input.audioUri ?? null,
+          naturalness: input.naturalness ?? null,
+          naturalnessIssueCount: input.naturalnessIssueCount ?? 0,
+          usedHint: input.usedHint ?? false,
+          ritual: input.ritual ?? false,
+        };
+        const nextLang: LangProgress = {
+          ...lp,
+          repLog: [...lp.repLog, entry].slice(-50),
+          bestReflexMs: newBestReflex ? reflexMs : lp.bestReflexMs,
+          bestFluencyScore: newBestFluency ? score : lp.bestFluencyScore,
+          scoreHistory:
+            score != null ? [...lp.scoreHistory, score].slice(-HISTORY_CAP) : lp.scoreHistory,
+          reflexHistory:
+            reflexMs != null ? [...lp.reflexHistory, reflexMs].slice(-HISTORY_CAP) : lp.reflexHistory,
+        };
+        // Durable phrasing memory — no sessionPhrasingChanges (retro reps aren't
+        // part of a live session).
+        const { next: nextPhrasings } = applyRepToPhrasings(
+          s.phrasings,
+          issues,
+          new Date().toISOString()
+        );
+        set({
+          byLang: { ...s.byLang, [language]: nextLang },
+          totalReps: s.totalReps + 1,
+          xp: s.xp + XP.base, // flat XP; no combo/streak multiplier off-session
+          phrasings: nextPhrasings,
+        });
       },
 
       completeRep: (input) => {
@@ -525,14 +668,33 @@ export const useAppStore = create<AppState>()(
             isComeback: false,
             isStreakBest: false,
             milestone: naturalnessMilestone,
+            frozen: false,
+            freezesLeft: s.streakFreezes,
           };
         }
 
+        const continued = s.streak.lastActiveDate === yesterdayISO();
+        // A single missed day (last active the day before yesterday) can be
+        // bridged by a freeze so the streak survives.
+        const canFreeze =
+          !continued &&
+          s.streak.current > 0 &&
+          s.streak.lastActiveDate === twoDaysAgoISO() &&
+          s.streakFreezes > 0;
+
+        const frozen = canFreeze;
+        const current = continued || canFreeze ? s.streak.current + 1 : 1;
+        // A freeze keeps the run alive, so it isn't a "comeback".
         const wasBroken =
-          s.streak.lastActiveDate != null && s.streak.lastActiveDate !== yesterdayISO();
-        const current = s.streak.lastActiveDate === yesterdayISO() ? s.streak.current + 1 : 1;
+          !frozen && s.streak.lastActiveDate != null && !continued;
         const isStreakBest = current > s.streak.longest;
         const longest = Math.max(s.streak.longest, current);
+
+        // Freezes: spend one if we froze, then earn +1 every N active days (cap).
+        let freezes = s.streakFreezes - (frozen ? 1 : 0);
+        if (freezes < MAX_FREEZES && nextActiveDays.length % FREEZE_EARN_EVERY === 0) {
+          freezes = Math.min(MAX_FREEZES, freezes + 1);
+        }
 
         const earned = new Set(s.badges);
         const newBadges: BadgeId[] = [];
@@ -546,6 +708,7 @@ export const useAppStore = create<AppState>()(
 
         set({
           streak: { current, longest, lastActiveDate: today },
+          streakFreezes: freezes,
           activeDays: nextActiveDays,
           badges: newBadges.length ? [...s.badges, ...newBadges] : s.badges,
           sessionCleanNatMilestone: null,
@@ -556,6 +719,8 @@ export const useAppStore = create<AppState>()(
           isComeback: wasBroken,
           isStreakBest,
           milestone: naturalnessMilestone ?? streakMilestone,
+          frozen,
+          freezesLeft: freezes,
         };
       },
 
@@ -571,22 +736,13 @@ export const useAppStore = create<AppState>()(
         return tip;
       },
 
-      resetOnboarding: () =>
-        set({
-          hasCompletedOnboarding: false,
-          track: null,
-          focus: null,
-          isSignedIn: false,
-          demoRep: null,
-        }),
-
       // Full wipe → fresh-install state. Local half of "Delete my data" (the
       // cloud docs, recordings, and session are cleared by the caller).
       deleteAllData: () =>
         set({
           hasCompletedOnboarding: false,
           track: null,
-          focus: null,
+          focus: [],
           isSignedIn: false,
           userId: null,
           activeLanguage: 'en',
@@ -600,6 +756,7 @@ export const useAppStore = create<AppState>()(
           handsFreeModeEnabled: false,
           streak: initialStreak,
           activeDays: [],
+          streakFreezes: 0,
           xp: 0,
           badges: [],
           quickReps: 0,
@@ -671,6 +828,7 @@ export const useAppStore = create<AppState>()(
         handsFreeModeEnabled: s.handsFreeModeEnabled,
         streak: s.streak,
         activeDays: s.activeDays,
+        streakFreezes: s.streakFreezes,
         xp: s.xp,
         badges: s.badges,
         quickReps: s.quickReps,
@@ -680,6 +838,7 @@ export const useAppStore = create<AppState>()(
         lastRecapSeenDays: s.lastRecapSeenDays,
         byLang: s.byLang,
         phrasings: s.phrasings,
+        pendingReps: s.pendingReps,
         lastTipShownReps: s.lastTipShownReps,
       }),
     }

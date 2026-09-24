@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, spacing, useThemedStyles } from '../theme';
+import { colors, spacing, stickerShadow, useThemedStyles } from '../theme';
 import { AppText } from './Text';
 import { Icon, type IconName } from './Icon';
 
@@ -20,7 +20,7 @@ export function EmptyState({ emoji, icon, title, body, style }: EmptyStateProps)
     <View style={[styles.root, style]}>
       {icon ? (
         <View style={styles.iconTile}>
-          <Icon name={icon} size={26} color={colors.accent} />
+          <Icon name={icon} size={26} color={colors.onLime} />
         </View>
       ) : emoji ? (
         <AppText variant="display" center>
@@ -47,13 +47,16 @@ const makeStyles = () =>
       paddingVertical: spacing.lg,
     },
     iconTile: {
-      width: 56,
-      height: 56,
+      width: 60,
+      height: 60,
       borderRadius: 18,
-      backgroundColor: colors.accentSoft,
+      backgroundColor: colors.lime,
+      borderWidth: 2,
+      borderColor: colors.borderStrong,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: spacing.xs,
+      ...stickerShadow(colors.borderStrong, 3, 3),
     },
     body: {
       maxWidth: 320,

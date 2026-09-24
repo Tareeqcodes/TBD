@@ -7,74 +7,94 @@
 // `lightColors` before it was assigned (undefined), crashing in light mode.
 // Keeping palettes here means ThemeContext imports a fully-initialized module.
 //
-// WARM direction (E-Learning reference): a warm off-white ground, white cards
-// that lift on soft shadow, near-black INK for text + primary actions, and a
-// single warm AMBER accent reserved for progress/achievement only.
+// STUDIO direction (1A redesign): paper ground, near-black INK for text /
+// borders / primary pills, an electric LIME primary accent and a CORAL energy
+// accent. Neobrutalist "sticker" language — solid ink borders + hard offset
+// shadows (built from `borderStrong` in the shared components).
 //
-// Token note: `accent` is the primary ACTION color and is INK (dark) — so
-// buttons/tabs/selection read dark, per the brief. Amber lives in its own
-// `amber*` tokens and must ONLY mark progress/achievement (streak, XP, badges,
-// completed heatmap). Never amber body text; ≤4 amber elements per screen.
+// Token notes:
+//  - `accent` is the primary ACTION color and is INK (dark) — the "Tap to
+//    speak" / "Next cue" pills read as solid ink. It inverts to cream in dark.
+//  - `lime` (+ `onLime`) is the electric primary accent: cue cards, "Say it
+//    like this", selected states, waveform, tab pill.
+//  - `coral` is the energy accent: streak, "still slippery", badges, the live
+//    record dot. `amber*`/`record` are repointed to coral so existing
+//    progress/achievement/record call sites become coral with no churn.
+//  - `borderStrong` doubles as the sticker outline AND the offset-shadow color.
 
 export const lightColors = {
-  background: '#F9F8F5', // warm off-white — never pure white
-  surface: '#FFFFFF', // cards sit on top of the background
-  surfaceAlt: '#F0EEE9', // inactive states, empty heatmap cells (= surfaceTint)
-  surfaceTint: '#F0EEE9',
-  border: '#ECEAE4', // faint; cards mostly rely on shadow now
-  borderStrong: '#DDD9D1',
+  background: '#FDFBF4', // paper — never pure white
+  surface: '#FFFFFF', // cards sit on top of the paper
+  surfaceAlt: '#F0EDE2', // inactive states, empty heatmap cells (= surfaceTint)
+  surfaceTint: '#F0EDE2',
+  border: '#E3DFD2', // faint hairline (dividers)
+  borderStrong: '#171512', // sticker outline + offset-shadow color
 
-  text: '#1E1B2E', // ink — headings, primary text, primary buttons
-  textMuted: '#5A5670', // inkSecondary
-  textFaint: '#9A96AD', // inkTertiary — labels, captions, units
+  text: '#171512', // ink — headings, primary text, primary pills
+  textMuted: '#57534A',
+  textFaint: '#736E63', // tertiary — darkened from #8C877C to clear WCAG AA on paper
 
-  // Primary ACTION color = ink (dark). Most former-accent usages (buttons,
-  // tabs, selection, rings) resolve dark through this.
-  accent: '#1E1B2E',
-  accentSoft: '#F0EEE9', // neutral tint (decorative surfaces)
-  onAccent: '#F9F8F5', // light text/icons on the ink action color
+  // Primary ACTION color = ink (dark). Buttons/tabs/selection resolve dark.
+  accent: '#171512',
+  accentSoft: '#F0EDE2', // neutral tint (decorative surfaces)
+  onAccent: '#FDFBF4', // paper text/icons on the ink action color
 
-  // AMBER — progress / achievement ONLY (warm, considered).
-  amber: '#E8853A',
-  amberSoft: '#FBEBDC', // amber tint background
+  // LIME — electric primary accent.
+  lime: '#C8F04A',
+  onLime: '#171512', // ink text/icons on lime
 
-  // RECORD — recording state ONLY (the live red dot). Not for verdicts/errors.
-  record: '#D64550',
+  // CORAL — energy accent (streak, urgency, badges, live record dot).
+  coral: '#FF7A4D',
+
+  // AMBER — repointed to coral so progress/achievement usages read coral.
+  amber: '#FF7A4D',
+  amberSoft: '#FFE9DF',
+
+  // RECORD — recording state (the live dot). Coral in Studio.
+  record: '#FF7A4D',
 
   // Locked / "coming soon" surfaces.
-  locked: '#F0EEE9',
-  lockedText: '#9A96AD',
+  locked: '#F0EDE2',
+  lockedText: '#8C877C',
 } as const;
 
 export type ColorScheme = 'light' | 'dark';
 // A writable map of the same keys (proxy/dark palette use string values).
 export type Colors = { -readonly [K in keyof typeof lightColors]: string };
 
-// Warm-dark: warm near-black grounds, cream INK (so primary actions invert to a
-// light fill with dark text), amber unchanged in meaning. Keys mirror light.
+// Studio-dark (derived): warm near-black paper, lifted surfaces, cream ink so
+// primary pills invert to a cream fill with dark text. Lime/coral unchanged.
+// `borderStrong` becomes cream so the sticker outline + offset shadow read on
+// the dark ground. (The design doc only shows Studio in light; this is our
+// consistent dark interpretation — the separate "Aurora" direction is not built.)
 export const darkColors: Colors = {
-  background: '#17130F',
-  surface: '#211C17',
-  surfaceAlt: '#2B241D',
-  surfaceTint: '#2B241D',
-  border: '#332B22',
-  borderStrong: '#463B2E',
+  background: '#171512',
+  surface: '#221E19',
+  surfaceAlt: '#2B261F',
+  surfaceTint: '#2B261F',
+  border: '#332C23',
+  borderStrong: '#FDFBF4', // cream sticker outline + offset-shadow color
 
-  text: '#F4F0EA', // warm off-white
-  textMuted: '#B4A99A',
-  textFaint: '#7E7568',
+  text: '#FDFBF4',
+  textMuted: '#B8B0A4',
+  textFaint: '#857C6E',
 
-  accent: '#F4F0EA', // action color inverts to light on dark
-  accentSoft: '#2B241D',
-  onAccent: '#17130F', // dark text on the light action fill
+  accent: '#FDFBF4', // action color inverts to cream on dark
+  accentSoft: '#2B261F',
+  onAccent: '#171512', // dark text on the cream action fill
 
-  amber: '#EE9A52',
-  amberSoft: '#3A2A12',
+  lime: '#C8F04A',
+  onLime: '#171512',
 
-  record: '#F2707A',
+  coral: '#FF7A4D',
 
-  locked: '#211C17',
-  lockedText: '#7E7568',
+  amber: '#FF7A4D',
+  amberSoft: '#3A2A1E',
+
+  record: '#FF7A4D',
+
+  locked: '#221E19',
+  lockedText: '#857C6E',
 };
 
 // The palette the proxy currently resolves against. ThemeProvider swaps this

@@ -2,9 +2,9 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { DrillMode, SessionLength } from '../store/useAppStore';
 import type { PromptCategory } from '../constants/prompts';
 
-// First-run sequence — matches the onboarding mockup, then the track screen.
-// Welcome → Enable mic → First scenario → Result (+ save progress) → Focus →
-// Track ("which sounds more like you") → main app.
+// Redesigned first-run: Welcome → Language → Enable mic → First scenario →
+// Result → Focus (post-payoff, multi-select). Track was removed — the rep
+// measures naturalness directly.
 export type OnboardingStackParamList = {
   Welcome: undefined;
   LanguageSelection: undefined;
@@ -16,7 +16,6 @@ export type OnboardingStackParamList = {
     durationMs: number;
   };
   Focus: undefined;
-  TrackSelection: undefined;
 };
 
 // Bottom tabs — the persistent destinations.
@@ -46,6 +45,10 @@ export type RootStackParamList = {
     // per-session shuffle seed so prompts vary between sessions but stay stable
     // across a session's reps. Generated at launch; threaded rep-to-rep.
     sessionSeed?: number;
+    // ECHO loop: when set, this is a re-record of the natural rephrasing (not a
+    // session rep). The drill shows this exact sentence as the cue and, on
+    // completion, routes to EchoResult instead of Feedback.
+    echoTarget?: string;
   };
   Feedback: {
     mode: DrillMode;
@@ -76,22 +79,36 @@ export type RootStackParamList = {
   SessionSummary: {
     mode: DrillMode;
     repsCompleted: number;
+    // Which flow produced this session — lets Summary send "Run another set"
+    // and "Done" back to the right place. Omitted = the normal drill flow.
+    origin?: 'drill' | 'curveball';
   };
 
-  // Daily-ritual cards that are stubbed/locked in v1. `scenario` deep-links
-  // from the Practice library straight to building that cheat sheet.
-  LiveConversationPrep: { scenario?: string } | undefined;
+  // "Drill your slippery phrases" — a spaced-repetition session over the tricky
+  // phrasings from the Phrasebook (reads them from the store).
+  PhraseDrill: undefined;
+
+  // ECHO loop result — a light confirmation after re-recording the natural
+  // phrasing. Pops back to the Feedback screen it was launched from.
+  EchoResult: {
+    // the natural sentence the user was echoing
+    target: string;
+    // local file URI of the echo recording (null if recording failed)
+    audioUri: string | null;
+  };
+
   EveningReview: undefined;
-  Rehearsal: { scenario: string };
-  // Real-time voice rehearsal (Pro). Stage 0 runs on a mocked adapter; Stages
-  // 1–3 swap in the LiveKit + Cartesia transport behind the same screen.
+  // Brief (pick how hard) → live turn-based rehearsal → done. The Practice
+  // library's "What are you rehearsing?" input lands here directly.
   LiveRehearsal: { scenario: string };
 
   Recap: undefined;
   BeforeAfter: undefined;
   // `required` = the hard gate after onboarding (no dismiss); undefined = a
   // soft upsell opened from a locked feature (dismissible).
-  Paywall: { required?: boolean } | undefined;
+  // `required` = the hard gate after onboarding (no dismiss); `context` swaps
+  // the paywall headline for a feature-specific hook ('long_sessions' etc).
+  Paywall: { required?: boolean; context?: 'long_sessions' | 'before_after' | 'premium_voice' | 'live_rehearsal' } | undefined;
 };
 
 declare global {
