@@ -17,16 +17,19 @@ export interface ResponseHint {
   holdGround: string;
 }
 
+// Deliberately worded differently from the phrases these replaced, so it's
+// obvious at a glance whether a real tailored hint came back or the app fell
+// back (e.g. the function isn't deployed yet, or the device is offline).
 const FALLBACKS: Record<Language, ResponseHint> = {
   en: {
-    starter: 'Just start with what actually happened, in your own words.',
-    buySecond: "That's a fair thing to raise — give me a second.",
-    holdGround: "Here's what I'd need to make that work.",
+    starter: 'Start with the first honest thing that comes to mind.',
+    buySecond: 'Good question — let me put that properly.',
+    holdGround: "I'd want to push back on that a little.",
   },
   es: {
-    starter: 'Empieza contando lo que pasó, con tus propias palabras.',
-    buySecond: 'Es justo que preguntes eso — dame un segundo.',
-    holdGround: 'Esto es lo que necesitaría para que funcione.',
+    starter: 'Empieza con lo primero honesto que se te ocurra.',
+    buySecond: 'Buena pregunta — déjame decirlo bien.',
+    holdGround: 'En eso no estoy del todo de acuerdo.',
   },
 };
 

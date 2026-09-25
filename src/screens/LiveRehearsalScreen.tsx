@@ -16,7 +16,7 @@ import { naturalnessLabel } from '../lib/metrics';
 import { speak as speakAloud, stopSpeech } from '../services/speech';
 import { logEvent } from '../services/analytics';
 import { haptics } from '../lib/haptics';
-import { SILENCE_DBFS, STUCK_HINT_MS, HINT_PREFETCH_MS, MONITOR_INTERVAL_MS } from '../audio/config';
+import { SILENCE_DBFS, STUCK_HINT_MS, MONITOR_INTERVAL_MS } from '../audio/config';
 import { useAppStore } from '../store/useAppStore';
 import {
   openingLine,
@@ -117,7 +117,6 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
   const meteringRef = useRef(SILENCE_DBFS - 20);
   const lastLoudRef = useRef(0);
   const stuckRef = useRef(false);
-  const hintFetchStartedRef = useRef(false);
   const debriefStartedRef = useRef(false);
   useEffect(() => () => {
     activeRef.current = false;
@@ -184,21 +183,32 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
     if (typeof recorderState.metering === 'number') meteringRef.current = recorderState.metering;
   }, [recorderState.metering]);
 
-  // Same silence-triggered recovery hint as the drill's Stuck Helper — a line
-  // tailored to what the partner JUST SAID (not a scenario-wide grab-bag),
-  // prefetched on early silence so it's usually ready by the time it shows.
-  // Replaces the old manual "Need a line?" tap.
+  // Fetch a recovery line for whatever the partner JUST SAID, the moment their
+  // line lands — i.e. while the user is still reading it and reaching for the
+  // mic. Waiting for silence mid-recording left far too little time: the popup
+  // fires 3s in, and a cold function call can take longer than that on its own.
+  useEffect(() => {
+    if (stage !== 'live' || !partnerLine) return;
+    let cancelled = false;
+    // A safe generic line immediately, swapped for the tailored one on arrival.
+    setHintPhrase(FALLBACK_HINTS[Math.floor(Math.random() * FALLBACK_HINTS.length)]);
+    fetchResponseHint(partnerLine, scenario).then((h) => {
+      if (!cancelled && activeRef.current) setHintPhrase(h.starter);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [stage, partnerLine, scenario]);
+
+  // Same silence-triggered popup as the drill's Stuck Helper — shows the line
+  // prefetched above. Replaces the old manual "Need a line?" tap.
   useEffect(() => {
     if (turnPhase !== 'recording') {
       stuckRef.current = false;
-      hintFetchStartedRef.current = false;
       setStuck(false);
       return;
     }
     lastLoudRef.current = Date.now();
-    // A safe generic line from the instant recording starts, in case `stuck`
-    // fires before the tailored fetch below resolves.
-    setHintPhrase(FALLBACK_HINTS[Math.floor(Math.random() * FALLBACK_HINTS.length)]);
     const id = setInterval(() => {
       const now = Date.now();
       if (meteringRef.current > SILENCE_DBFS) {
@@ -209,20 +219,13 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
         }
         return;
       }
-      const silentFor = now - lastLoudRef.current;
-      if (silentFor > HINT_PREFETCH_MS && !hintFetchStartedRef.current) {
-        hintFetchStartedRef.current = true;
-        fetchResponseHint(partnerLine, scenario).then((h) => {
-          if (activeRef.current) setHintPhrase(h.starter);
-        });
-      }
-      if (silentFor > STUCK_HINT_MS && !stuckRef.current) {
+      if (now - lastLoudRef.current > STUCK_HINT_MS && !stuckRef.current) {
         stuckRef.current = true;
         setStuck(true);
       }
     }, MONITOR_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [turnPhase, partnerLine, scenario]);
+  }, [turnPhase]);
 
   useEffect(() => {
     return () => {

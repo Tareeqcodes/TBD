@@ -31,8 +31,8 @@ const LIME = '#C8F04A';
 const CORAL = '#FF7A4D';
 const MUTED = '#8C877C';
 
-// Feature 1 — Stuck Helper fallback, used only if the cue-specific hint (see
-// `nearStuck` below) hasn't come back yet by the time the popup would show.
+// Feature 1 — Stuck Helper fallback, used only if the cue-specific hint
+// fetched below hasn't come back yet by the time the popup would show.
 const STUCK_PHRASES = [
   "Try starting with: 'What I mean is…'",
   "Try: 'The thing is…'",
@@ -152,22 +152,20 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     [promptText, activeLanguage]
   );
 
-  const { phase, countdownValue, elapsedMs, metering, stuck, nearStuck, stop } = useDrillSession({
+  const { phase, countdownValue, elapsedMs, metering, stuck, stop } = useDrillSession({
     countdownSeconds,
     maxRecordingSeconds,
     onComplete,
     prelude: handsFreeModeEnabled ? prelude : undefined,
   });
 
-  // Cue-specific recovery line — prefetched on early silence (`nearStuck`,
-  // well before the popup at `stuck`) so it's usually ready in time. Falls
-  // back to a generic phrase only if the fetch hasn't landed yet.
+  // Cue-specific recovery line, fetched the moment the cue is known — i.e.
+  // during mic setup + the countdown, before the mic is even live. Waiting for
+  // silence to start the fetch left far too little time: the popup fires 3s
+  // in, and a cold function call can take longer than that on its own.
   const [hint, setHint] = useState<string | null>(null);
   useEffect(() => {
     setHint(null);
-  }, [promptIndex]);
-  useEffect(() => {
-    if (!nearStuck) return;
     let cancelled = false;
     fetchResponseHint(promptText).then((h) => {
       if (!cancelled) setHint(h.starter);
@@ -175,7 +173,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [nearStuck, promptText]);
+  }, [promptText]);
   const fallbackPhrase = useMemo(
     () => STUCK_PHRASES[Math.floor(Math.random() * STUCK_PHRASES.length)],
     [promptIndex]

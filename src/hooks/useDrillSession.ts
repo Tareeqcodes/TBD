@@ -7,7 +7,6 @@ import {
   useAudioRecorderState,
 } from 'expo-audio';
 import {
-  HINT_PREFETCH_MS,
   MIN_SPEAK_MS,
   MONITOR_INTERVAL_MS,
   SILENCE_DBFS,
@@ -72,10 +71,6 @@ export function useDrillSession({
   // Feature 1 — Stuck Helper: true while the user is frozen in silence and the
   // recovery-phrase hint should be visible. Purely a UI signal.
   const [stuck, setStuck] = useState(false);
-  // Fires earlier than `stuck` (HINT_PREFETCH_MS < STUCK_HINT_MS) — the screen
-  // uses this to start fetching a cue-specific hint in the background, so it's
-  // usually ready by the time `stuck` actually shows it.
-  const [nearStuck, setNearStuck] = useState(false);
 
   // Refs mirror live state so the monitor interval never reads stale closures.
   const durationRef = useRef(0);
@@ -88,7 +83,6 @@ export function useDrillSession({
   // Stuck Helper: mirrors `stuck` for the interval, and remembers whether the
   // hint ever showed so it can be logged on the finished rep.
   const stuckRef = useRef(false);
-  const nearStuckRef = useRef(false);
   const usedHintRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
@@ -132,10 +126,8 @@ export function useDrillSession({
     recordStartAtRef.current = now;
     firstSpeechAtRef.current = null;
     stuckRef.current = false;
-    nearStuckRef.current = false;
     usedHintRef.current = false;
     setStuck(false);
-    setNearStuck(false);
     try {
       recorder.record();
       setPhase('recording');
@@ -221,10 +213,6 @@ export function useDrillSession({
           stuckRef.current = false;
           setStuck(false);
         }
-        if (nearStuckRef.current) {
-          nearStuckRef.current = false;
-          setNearStuck(false);
-        }
         return;
       }
 
@@ -233,12 +221,6 @@ export function useDrillSession({
       const neverSpoke = firstSpeechAtRef.current == null;
 
       if (neverSpoke) {
-        // Start fetching a cue-specific hint well before it would show, so
-        // it's usually ready in time.
-        if (silentFor > HINT_PREFETCH_MS && !nearStuckRef.current) {
-          nearStuckRef.current = true;
-          setNearStuck(true);
-        }
         // Frozen from the start: surface the recovery hint, then wait out a
         // longer grace so it can actually help — rather than failing silently.
         if (silentFor > STUCK_HINT_MS && !stuckRef.current) {
@@ -273,7 +255,6 @@ export function useDrillSession({
     metering: recorderState.metering,
     maxRecordingSeconds,
     stuck,
-    nearStuck,
     stop,
   };
 }

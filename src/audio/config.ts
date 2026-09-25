@@ -23,14 +23,6 @@ export const MONITOR_INTERVAL_MS = 200;
 export const STUCK_HINT_MS = 3000;
 
 /**
- * Continuous silence before we start FETCHING a cue-specific recovery line in
- * the background — earlier than STUCK_HINT_MS so the real hint is usually
- * ready by the time the popup would show. Firing on early silence rather than
- * on every rep keeps this to only the reps where it's actually needed.
- */
-export const HINT_PREFETCH_MS = 1200;
-
-/**
  * How long to wait out an all-silence (never-spoke) rep before giving up.
  * Longer than SILENCE_HANG_MS so the hint has time to actually help; well
  * under every mode's hard recording cap.
