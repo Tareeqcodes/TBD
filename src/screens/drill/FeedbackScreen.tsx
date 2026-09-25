@@ -42,7 +42,12 @@ const LOADING_MESSAGES = [
 const PEACH = '#FFE2D4';
 
 // How long the auto-advance pill takes to fill in hands-free mode.
-const AUTO_ADVANCE_MS = 4200;
+// Hands-free pacing. The countdown only starts AFTER the spoken rephrasing
+// finishes, so this is pure reading time on top of playback — not a race
+// against it.
+const AUTO_ADVANCE_MS = 5000;
+/** Don't hold hands-free forever if TTS never reports it finished. */
+const MAX_SPEECH_HOLD_MS = 12000;
 
 // Rebuilt per theme by the root screen; child components read the current value.
 let styles: ReturnType<typeof makeStyles>;
@@ -86,6 +91,9 @@ export function FeedbackScreen({ route, navigation }: Props) {
   const [loadingMsg, setLoadingMsg] = useState(LOADING_MESSAGES[0]);
   // Pause the auto-advance (hands-free).
   const [paused, setPaused] = useState(false);
+  // True while the natural rephrasing is still being read aloud — holds the
+  // hands-free countdown so it can't advance mid-sentence.
+  const [holdForSpeech, setHoldForSpeech] = useState(false);
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
@@ -152,15 +160,28 @@ export function FeedbackScreen({ route, navigation }: Props) {
   goNextRef.current = goNext;
 
   // Auto-play the natural rephrasing when analysis lands in hands-free mode —
-  // hearing how it should sound is the whole point of hands-free.
+  // hearing how it should sound is the whole point of hands-free. The
+  // auto-advance countdown is HELD until this finishes: a fixed timer used to
+  // cut the sentence off mid-playback and jump to the next cue.
   useEffect(() => {
     if (!handsFree || state.kind !== 'analysis') return;
     if (state.result.status !== 'ok' || !state.result.feedback) return;
     const alt = state.result.feedback.suggested_alternative_phrasing;
     if (!alt) return;
     stopSpeech();
-    void speak(alt, { language: feedbackLang });
+    setHoldForSpeech(true);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      setHoldForSpeech(false);
+    };
+    void speak(alt, { language: feedbackLang, onDone: release });
+    // Safety net: never strand hands-free if TTS never reports back.
+    const guard = setTimeout(release, MAX_SPEECH_HOLD_MS);
     return () => {
+      clearTimeout(guard);
+      release();
       stopSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -219,6 +240,7 @@ export function FeedbackScreen({ route, navigation }: Props) {
         canAdvance={state.kind === 'analysis'}
         handsFree={handsFree}
         paused={paused}
+        holdAuto={holdForSpeech}
         onTogglePause={() => setPaused((p) => !p)}
         onAdvance={() => goNextRef.current()}
         finishing={isLast}
@@ -280,13 +302,23 @@ function ResultBody({
     );
   }
   if (result.status === 'error') {
-    if (result.message === 'no_audio') {
+    if (result.message === 'no_audio' || result.reason === 'no_audio') {
       return <Notice title="Analysis unavailable" body="No recording to analyze." />;
+    }
+    // Only claim "offline" when the request genuinely never got out. A server
+    // -side failure gets named, so it's fixable instead of mysterious.
+    if (result.reason === 'network') {
+      return (
+        <Notice
+          title="Saved — we'll score this"
+          body="Looks like you're offline. Your rep is safe; we'll score it in the background and it'll show up in your Phrasebook automatically."
+        />
+      );
     }
     return (
       <Notice
-        title="Saved — we'll score this"
-        body="Looks like you're offline. Your rep is safe; we'll score it in the background and it'll show up in your Phrasebook automatically."
+        title="Couldn't score this one"
+        body={`Your rep is saved and we'll retry it in the background. The server said: ${result.message}`}
       />
     );
   }
@@ -554,6 +586,7 @@ function AdvanceBar({
   canAdvance,
   handsFree,
   paused,
+  holdAuto,
   onTogglePause,
   onAdvance,
   finishing,
@@ -561,6 +594,9 @@ function AdvanceBar({
   canAdvance: boolean;
   handsFree: boolean;
   paused: boolean;
+  /** Freeze the auto-countdown (e.g. while the rephrasing is still playing).
+   *  The button stays tappable — this only gates the automatic advance. */
+  holdAuto: boolean;
   onTogglePause: () => void;
   onAdvance: () => void;
   finishing: boolean;
@@ -571,7 +607,7 @@ function AdvanceBar({
   advanceRef.current = onAdvance;
 
   useEffect(() => {
-    if (!canAdvance || !handsFree || paused) {
+    if (!canAdvance || !handsFree || paused || holdAuto) {
       fill.stopAnimation();
       return;
     }
@@ -591,7 +627,7 @@ function AdvanceBar({
     const flipAt = AUTO_ADVANCE_MS * 0.82;
     const flipTimer = setTimeout(() => setHereWeGo(true), flipAt);
     return () => clearTimeout(flipTimer);
-  }, [canAdvance, handsFree, paused, fill]);
+  }, [canAdvance, handsFree, paused, holdAuto, fill]);
 
   const label = finishing
     ? handsFree && hereWeGo

@@ -26,6 +26,7 @@ export async function analyzeRep({
   if (!isAppwriteConfigured) {
     return {
       status: 'error',
+      reason: 'not_configured',
       message:
         'Appwrite isn’t configured yet — fill the IDs in app.json (extra) and deploy the analyze-rep function.',
     };
@@ -52,13 +53,22 @@ export async function analyzeRep({
     if (!execution.responseBody) {
       return {
         status: 'error',
+        reason: 'server',
         message: `No body (exec status=${execution.status}, http=${execution.responseStatusCode}). A "failed" status = the function crashed or timed out — check its Executions log.`,
       };
     }
 
-    return JSON.parse(execution.responseBody) as RepAnalysis;
+    const parsed = JSON.parse(execution.responseBody) as RepAnalysis;
+    // The function answered but reported a failure (bad/missing API key,
+    // Whisper down, …). That is NOT the user being offline — tag it so the UI
+    // says what actually happened.
+    if (parsed.status === 'error' && !parsed.reason) {
+      return { ...parsed, reason: 'server' };
+    }
+    return parsed;
   } catch (err) {
+    // The request itself never completed — genuinely no connection.
     const message = err instanceof Error ? err.message : 'Analysis failed.';
-    return { status: 'error', message };
+    return { status: 'error', reason: 'network', message };
   }
 }

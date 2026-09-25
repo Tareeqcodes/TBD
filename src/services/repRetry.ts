@@ -72,8 +72,11 @@ export async function flushPendingReps(): Promise<void> {
       } else {
         // 'error' (still offline) or 'rep_limit' (free cap) — keep and retry
         // later, giving up only after repeated failures.
-        if (p.attempts + 1 >= MAX_ATTEMPTS) store.resolvePendingRep(p.id);
-        else store.bumpPendingAttempt(p.id);
+        if (p.attempts + 1 >= MAX_ATTEMPTS) {
+          store.resolvePendingRep(p.id);
+          continue;
+        }
+        store.bumpPendingAttempt(p.id);
       }
     }
   } finally {
