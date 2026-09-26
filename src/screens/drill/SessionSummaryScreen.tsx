@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Screen, AppText, MilestoneModal } from '../../components';
-import { colors, fonts, radius, spacing, useThemedStyles } from '../../theme';
+import { colors, fonts, radius, spacing, useThemeScheme, useThemedStyles } from '../../theme';
 import { formatReflex } from '../../lib/metrics';
 import { ShareCard } from '../../components/ShareCard';
 import { shareCard } from '../../lib/share';
@@ -24,6 +24,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'SessionSummary'>;
 // Positive delta green — used in-line with the mono numbers. NOT the coral
 // "danger" hue; wins want their own quiet green so the eye reads "up".
 const DELTA_UP = '#4E7A16';
+// The dark green above only reaches ~3.6:1 on the dark ground; lime clears it.
 
 const MODE_LABEL: Record<DrillMode, string> = {
   speed_round: 'SPEED ROUND',
@@ -308,13 +309,14 @@ function Stat({
   delta: { text: string; up: boolean } | null;
   rightCol?: boolean;
 }) {
+  const scheme = useThemeScheme();
   return (
     <View style={[styles.statCol, rightCol && styles.statColRight]}>
       <AppText style={styles.statLabel}>{label}</AppText>
       <View style={styles.statValueRow}>
         <AppText style={styles.statValue}>{value}</AppText>
         {d ? (
-          <AppText style={[styles.statDelta, { color: d.up ? DELTA_UP : colors.textFaint }]}>
+          <AppText style={[styles.statDelta, { color: d.up ? (scheme === 'dark' ? colors.lime : DELTA_UP) : colors.textFaint }]}>
             {d.text}
           </AppText>
         ) : null}
@@ -399,11 +401,11 @@ const makeStyles = () =>
       marginTop: spacing.xl,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderColor: 'rgba(23,21,18,0.12)',
+      borderColor: colors.border,
     },
     statCol: { flex: 1, paddingVertical: spacing.md },
     statColRight: { paddingLeft: spacing.lg },
-    statDivider: { width: StyleSheet.hairlineWidth, backgroundColor: 'rgba(23,21,18,0.12)' },
+    statDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
     statLabel: {
       fontFamily: fonts.monoMedium,
       fontSize: 10.5,
@@ -437,11 +439,11 @@ const makeStyles = () =>
       gap: 12,
       paddingVertical: 11,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: 'rgba(23,21,18,0.10)',
+      borderTopColor: colors.border,
     },
     repRowLast: {
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: 'rgba(23,21,18,0.10)',
+      borderBottomColor: colors.border,
     },
     repNum: {
       width: 14,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Animated, Pressable, StyleSheet, ViewStyle } from 'react-native';
 import { AppText } from '../../components';
-import { colors, radius, spacing, useThemeScheme } from '../../theme';
+import { colors, radius, spacing, useThemeScheme, useThemedStyles } from '../../theme';
 import { usePressScale } from '../../hooks/usePressScale';
 
 /**
@@ -24,6 +24,7 @@ export function PrimaryPill({
   disabled?: boolean;
   style?: ViewStyle;
 }) {
+  const styles = useThemedStyles(makeStyles);
   const scheme = useThemeScheme();
   const { style: press, onPressIn, onPressOut } = usePressScale(0.985);
   const fg = scheme === 'dark' ? colors.onAccent : colors.lime;
@@ -49,6 +50,7 @@ export function PrimaryPill({
 
 /** A quiet secondary link ("Not now" / "Skip"). */
 export function GhostLink({ label, onPress }: { label: string; onPress: () => void }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <Pressable
       onPress={onPress}
@@ -64,19 +66,22 @@ export function GhostLink({ label, onPress }: { label: string; onPress: () => vo
   );
 }
 
-const styles = StyleSheet.create({
-  pillWrap: {
-    backgroundColor: colors.accent,
-    borderRadius: radius.pill,
-  },
-  pill: {
-    paddingVertical: spacing.md + 2,
-    alignItems: 'center',
-  },
-  disabled: { opacity: 0.45 },
-  ghost: {
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    marginTop: spacing.sm,
-  },
-});
+// Rebuilt per theme — a module-level StyleSheet would freeze the pill's
+// background to the scheme at import time and go invisible after a switch.
+const makeStyles = () =>
+  StyleSheet.create({
+    pillWrap: {
+      backgroundColor: colors.accent,
+      borderRadius: radius.pill,
+    },
+    pill: {
+      paddingVertical: spacing.md + 2,
+      alignItems: 'center',
+    },
+    disabled: { opacity: 0.45 },
+    ghost: {
+      alignItems: 'center',
+      paddingVertical: spacing.sm,
+      marginTop: spacing.sm,
+    },
+  });

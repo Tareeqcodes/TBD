@@ -788,7 +788,9 @@ const makeStyles = () =>
     },
     hit: {
       backgroundColor: PEACH,
-      color: colors.text,
+      // Fixed ink, not colors.text: the peach is a fixed light tint, so a themed
+      // (cream in dark mode) label would vanish on it.
+      color: '#171512',
       fontFamily: fonts.bold,
     },
     correctionPill: {

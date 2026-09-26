@@ -131,3 +131,6 @@ If you change anything native (permissions, native module, icon/name, config plu
 
 eas build -p android --profile preview
 
+when you need to build new apk for andriod 
+eas build --profile production --platform android
+
