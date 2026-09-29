@@ -13,6 +13,7 @@ import { useAppStore } from '../store/useAppStore';
 
 export type AnalyticsEvent =
   | 'app_open'
+  | 'sign_in'
   | 'onboarding_completed'
   | 'session_started'
   | 'rep_completed'

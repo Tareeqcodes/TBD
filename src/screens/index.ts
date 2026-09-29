@@ -6,6 +6,9 @@ export { FirstScenarioScreen } from './onboarding/FirstScenarioScreen';
 export { ResultScreen } from './onboarding/ResultScreen';
 export { FocusScreen } from './onboarding/FocusScreen';
 
+// Auth (sign-in gate after onboarding)
+export { LoginScreen } from './auth/LoginScreen';
+
 // Main tabs
 export { HomeScreen } from './main/HomeScreen';
 export { PracticeLibraryScreen } from './main/PracticeLibraryScreen';

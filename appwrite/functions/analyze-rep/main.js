@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { AccessToken } from 'livekit-server-sdk';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { FEEDBACK_SCHEMA, systemPromptFor } from './feedbackSchema.js';
 
 
@@ -14,6 +15,61 @@ const langOf = (code) => LANGS[code] || LANGS.en;
 function sanitizeIdentity(userId) {
   const clean = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
   return clean || `guest_${crypto.randomBytes(6).toString('hex')}`;
+}
+
+// --- Sign in with Apple (native) -------------------------------------------
+// Apple's public keys, cached across warm invocations.
+const APPLE_ISSUER = 'https://appleid.apple.com';
+const appleJwks = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
+
+// A stable, valid Appwrite user id derived from Apple's `sub` (the permanent,
+// per-app user identifier). 'apple' + 30 hex = 35 chars, starts with a letter,
+// safe charset — deterministic so the same Apple account always maps to the
+// same Appwrite user.
+export function appleUserId(sub) {
+  const hash = crypto.createHash('sha256').update(String(sub)).digest('hex').slice(0, 30);
+  return `apple${hash}`;
+}
+
+// Verify a native Apple identity token (signature, issuer, audience) and return
+// its payload. `jwks` is injectable for tests; production uses Apple's live keys.
+// Exported so the crypto-critical path can be unit-tested without a device build.
+export async function verifyAppleIdentityToken(identityToken, { audience, jwks = appleJwks } = {}) {
+  if (!identityToken) throw new Error('missing identity token');
+  const aud = audience || process.env.APPLE_BUNDLE_ID || 'com.tariqauwal.reflex';
+  const { payload } = await jwtVerify(identityToken, jwks, { issuer: APPLE_ISSUER, audience: aud });
+  if (!payload.sub) throw new Error('token had no subject');
+  return payload;
+}
+
+// Verify a native Apple identity token, find/create the Appwrite user, and mint
+// a session token ({userId, secret}) the client exchanges via createSession.
+// Requires the function's API key to hold users.read + users.write scopes.
+async function appleSession({ req, identityToken, fullName, email, log }) {
+  const payload = await verifyAppleIdentityToken(identityToken);
+  const verifiedEmail = payload.email || email || undefined;
+  const userId = appleUserId(payload.sub);
+
+  const { Client, Users } = await import('node-appwrite');
+  const apiKey = req.headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY;
+  const client = new Client()
+    .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
+    .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
+    .setKey(apiKey);
+  const users = new Users(client);
+
+  // Find or create the user (create only on a genuine 404).
+  try {
+    await users.get(userId);
+  } catch (e) {
+    if (e?.code && e.code !== 404) throw e;
+    const name = (fullName || '').toString().trim().slice(0, 128) || undefined;
+    await users.create(userId, verifiedEmail, undefined, undefined, name);
+    log(`Created Appwrite user for Apple sub (${userId})`);
+  }
+
+  const token = await users.createToken(userId);
+  return { userId: token.userId, secret: token.secret };
 }
 
 // analyze-rep: receive a rep's audio (base64) → transcribe with Whisper →
@@ -164,6 +220,27 @@ export default async ({ req, res, log, error }) => {
     } catch (e) {
       error(`Live token failed: ${e.message}`);
       return res.json({ status: 'error', message: e.message || 'token_failed' });
+    }
+  }
+
+  // --- Action: exchange a native Apple identity token for an Appwrite session ---
+  // expo-apple-authentication signs the user in on-device and returns an identity
+  // token (JWT). We verify it against Apple's public keys, find/create the
+  // matching Appwrite user, and mint a session token the client exchanges for a
+  // session. No usageGuard (this is auth, not a paid AI call).
+  if (body.action === 'apple_session') {
+    try {
+      const result = await appleSession({
+        req,
+        identityToken: body.identityToken,
+        fullName: body.fullName,
+        email: body.email,
+        log,
+      });
+      return res.json({ status: 'ok', ...result });
+    } catch (e) {
+      error(`Apple session failed: ${e.message}`);
+      return res.json({ status: 'error', message: 'Apple sign-in failed.' });
     }
   }
 

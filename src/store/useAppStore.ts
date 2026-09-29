@@ -31,6 +31,15 @@ export type Focus = 'work' | 'social' | 'hard';
 export type SessionLength = 'quick' | 'standard' | 'long' | 'deep' | 'marathon';
 // UI appearance: follow the OS ('system') or force a scheme.
 export type ThemePreference = 'system' | 'light' | 'dark';
+// Which provider the current account signed in with.
+export type AuthProvider = 'apple' | 'google' | null;
+/** The signed-in user's identity, as returned by the auth service. */
+export interface AuthUser {
+  id: string;
+  name: string | null;
+  email: string | null;
+  provider: AuthProvider;
+}
 
 export interface StreakState {
   current: number;
@@ -176,12 +185,18 @@ export const emptyLangProgress = (): LangProgress => ({
 // --- Store ---------------------------------------------------------------
 
 interface AppState {
-  // Identity (no login — userId is a silent anonymous session id)
+  // Identity — a real Apple/Google account (Appwrite). userId is null until the
+  // user signs in; it is validated against a live Appwrite session at bootstrap.
   hasCompletedOnboarding: boolean;
   track: Track | null;
   focus: Focus[];
   isSignedIn: boolean;
   userId: string | null;
+  // Signed-in profile (persisted so a returning user's name/avatar shows on the
+  // Login screen before they re-authenticate).
+  userName: string | null;
+  userEmail: string | null;
+  authProvider: AuthProvider;
 
   // Practice language (target language the user wants to sound natural in).
   activeLanguage: Language;
@@ -246,6 +261,15 @@ interface AppState {
   setLanguages: (languages: Language[]) => void;
   setSignedIn: (value: boolean) => void;
   setUserId: (id: string | null) => void;
+  /** Record the signed-in account (id + profile + provider). */
+  setAuthUser: (user: AuthUser) => void;
+  /**
+   * Drop the live session (sign-out or an expired/absent session at bootstrap):
+   * clears userId so the gate routes to Login, but KEEPS the remembered
+   * name/email/provider so the returning user gets the "welcome back" screen.
+   * Full identity wipe is deleteAllData ("Delete my data").
+   */
+  clearAuthUser: () => void;
   hydrateProgress: (p: {
     streak: StreakState;
     activeDays: string[];
@@ -325,6 +349,9 @@ export const useAppStore = create<AppState>()(
       focus: [],
       isSignedIn: false,
       userId: null,
+      userName: null,
+      userEmail: null,
+      authProvider: null,
 
       activeLanguage: 'en',
       languages: ['en'],
@@ -379,6 +406,18 @@ export const useAppStore = create<AppState>()(
         })),
       setSignedIn: (value) => set({ isSignedIn: value }),
       setUserId: (id) => set({ userId: id }),
+      setAuthUser: (user) =>
+        set((s) => ({
+          userId: user.id,
+          // Apple only sends the name on first sign-in; keep the remembered one.
+          userName: user.name ?? s.userName,
+          userEmail: user.email ?? s.userEmail,
+          // Bootstrap (account.get) doesn't know the provider — keep the stored one.
+          authProvider: user.provider ?? s.authProvider,
+          isSignedIn: true,
+        })),
+      // Keep name/email/provider for the returning-user Login screen.
+      clearAuthUser: () => set({ userId: null, isSignedIn: false }),
       hydrateProgress: (p) =>
         set((s) => {
           // Merge cloud per-language numbers in, preserving local-only fields
@@ -745,6 +784,9 @@ export const useAppStore = create<AppState>()(
           focus: [],
           isSignedIn: false,
           userId: null,
+          userName: null,
+          userEmail: null,
+          authProvider: null,
           activeLanguage: 'en',
           languages: ['en'],
           isSubscribed: false,
@@ -817,6 +859,9 @@ export const useAppStore = create<AppState>()(
         focus: s.focus,
         isSignedIn: s.isSignedIn,
         userId: s.userId,
+        userName: s.userName,
+        userEmail: s.userEmail,
+        authProvider: s.authProvider,
         activeLanguage: s.activeLanguage,
         languages: s.languages,
         isSubscribed: s.isSubscribed,

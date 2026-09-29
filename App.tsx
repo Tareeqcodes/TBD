@@ -15,11 +15,9 @@ import {
 import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
-import { ensureSession } from './src/services/session';
-import { loadProgress, saveProgress, mergeProgress, startProgressSync, localSnapshot } from './src/services/progress';
+import { getCurrentUser } from './src/services/session';
+import { initAfterAuth } from './src/services/appBootstrap';
 import { syncDailyReminder, configureNotifications } from './src/services/notifications';
-import { initPurchases } from './src/services/purchases';
-import { logEvent } from './src/services/analytics';
 import { flushPendingReps } from './src/services/repRetry';
 import { ThemeProvider, useTheme } from './src/theme';
 import { ToastProvider, ErrorBoundary } from './src/components';
@@ -94,32 +92,24 @@ export default function App() {
     return () => sub.remove();
   }, [hydrated]);
 
-  // Once local state is loaded: get a silent anonymous identity, then reconcile
-  // local progress with the cloud (so nothing is lost), and keep them in sync.
+  // Once local state is loaded: check for an existing signed-in account. If one
+  // exists, restore it and reconcile local ↔ cloud progress. If not, the store's
+  // userId stays null and the navigator shows the Login screen (the login flow
+  // runs initAfterAuth itself on success). Anonymous sessions no longer exist.
   useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
     (async () => {
-      const userId = await ensureSession();
-      if (cancelled || !userId) return;
-      const store = useAppStore.getState();
-      store.setUserId(userId);
-      logEvent('app_open');
-      // Configure RevenueCat with the now-known userId + sync Pro entitlement
-      // (no-op in Expo Go / until an API key is set).
-      initPurchases();
-
-      const local = localSnapshot();
-      const cloud = await loadProgress(userId);
+      const user = await getCurrentUser();
       if (cancelled) return;
-      if (cloud) {
-        const merged = mergeProgress(local, cloud);
-        useAppStore.getState().hydrateProgress(merged);
-        saveProgress(userId, merged);
-      } else {
-        saveProgress(userId, local);
+      if (!user) {
+        // No valid session — clear any stale persisted identity so the gate
+        // routes to Login instead of trusting an id with no server session.
+        useAppStore.getState().clearAuthUser();
+        return;
       }
-      startProgressSync(userId);
+      useAppStore.getState().setAuthUser(user);
+      await initAfterAuth(user.id);
     })();
     return () => {
       cancelled = true;

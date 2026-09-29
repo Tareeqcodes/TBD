@@ -5,6 +5,7 @@ import { useAppStore } from '../store/useAppStore';
 import { OnboardingNavigator } from './OnboardingNavigator';
 import { MainTabs } from './MainTabs';
 import {
+  LoginScreen,
   DrillSessionScreen,
   FeedbackScreen,
   EchoResultScreen,
@@ -25,6 +26,9 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export function RootNavigator() {
   const colors = useColors();
   const hasCompletedOnboarding = useAppStore((s) => s.hasCompletedOnboarding);
+  // Signed in ⇔ a userId is set (validated against a live Appwrite session at
+  // bootstrap; cleared when no session exists). Login is required after onboarding.
+  const isSignedIn = useAppStore((s) => s.userId != null);
 
   // Shared options for the few screens that show a back-arrow header.
   const darkHeader = {
@@ -48,6 +52,8 @@ export function RootNavigator() {
     >
       {!hasCompletedOnboarding ? (
         <Stack.Screen name="Onboarding" component={OnboardingNavigator} />
+      ) : !isSignedIn ? (
+        <Stack.Screen name="Login" component={LoginScreen} />
       ) : (
         <Stack.Group>
           <Stack.Screen name="Main" component={MainTabs} />

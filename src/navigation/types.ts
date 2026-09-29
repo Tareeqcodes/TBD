@@ -29,6 +29,9 @@ export type MainTabParamList = {
 // Root stack hosts the tabs plus the modal-ish drill flow and gated screens.
 export type RootStackParamList = {
   Onboarding: NavigatorScreenParams<OnboardingStackParamList>;
+  // Sign-in gate — shown after onboarding until a real Apple/Google account is
+  // signed in (login is mandatory; there is no anonymous session).
+  Login: undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
 
   DrillSession: {

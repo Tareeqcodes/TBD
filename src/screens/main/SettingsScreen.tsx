@@ -11,7 +11,7 @@ import { syncDailyReminder } from '../../services/notifications';
 import { restore } from '../../services/purchases';
 import { deleteCloudData } from '../../services/progress';
 import { clearAllRecordings } from '../../services/audioRetention';
-import { resetSession } from '../../services/session';
+import { signOut } from '../../services/session';
 import type { RootStackParamList } from '../../navigation/types';
 
 // Destructive red — the one place a true red appears (delete).
@@ -56,10 +56,15 @@ export function SettingsScreen() {
   const handsFreeModeEnabled = useAppStore((s) => s.handsFreeModeEnabled);
   const setHandsFreeMode = useAppStore((s) => s.setHandsFreeMode);
   const userId = useAppStore((s) => s.userId);
+  const userName = useAppStore((s) => s.userName);
+  const userEmail = useAppStore((s) => s.userEmail);
   const deleteAllData = useAppStore((s) => s.deleteAllData);
-  const setUserId = useAppStore((s) => s.setUserId);
+  const clearAuthUser = useAppStore((s) => s.clearAuthUser);
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
+
+  const displayName = userName?.trim() || 'Your account';
+  const initial = (userName?.trim()?.[0] || userEmail?.trim()?.[0] || '?').toUpperCase();
 
   const [draft, setDraft] = useState(dailyReminderTime ?? DEFAULT_REMINDER);
   const reminderOn = dailyReminderTime != null;
@@ -101,10 +106,26 @@ export function SettingsScreen() {
     showToast(ok ? 'Purchases restored.' : 'No active subscription found.');
   };
 
+  const onSignOut = () => {
+    Alert.alert('Sign out?', 'Your progress stays safely backed up to your account.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign out',
+        onPress: async () => {
+          if (busy) return;
+          setBusy(true);
+          await signOut();
+          // Drops to the Login gate (userId is now null). Local progress stays.
+          clearAuthUser();
+        },
+      },
+    ]);
+  };
+
   const onDeleteData = () => {
     Alert.alert(
       'Delete my data?',
-      "This permanently deletes your streak, recordings, and phrasebook on this device and our servers. Your subscription is managed by Google Play and isn't affected. This can't be undone.",
+      "This permanently deletes your streak, recordings, and phrasebook on this device and our servers, and signs you out. Your subscription is managed by the app store and isn't affected. This can't be undone.",
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -116,9 +137,9 @@ export function SettingsScreen() {
             const uid = userId;
             if (uid) await deleteCloudData(uid);
             await clearAllRecordings();
-            const newId = await resetSession();
+            await signOut();
+            // Wipe local state AND identity → back to the Login gate.
             deleteAllData();
-            setUserId(newId);
           },
         },
       ]
@@ -127,24 +148,45 @@ export function SettingsScreen() {
 
   return (
     <Screen scroll>
-      {/* Header */}
-      <View style={styles.header}>
-        <AppText variant="overline" color={colors.textFaint}>
-          YOUR SETUP
-        </AppText>
-        {!isSubscribed ? (
-          <Pressable
-            onPress={() => navigation.navigate('Paywall')}
-            accessibilityRole="button"
-            accessibilityLabel="Go Pro"
-            style={styles.goPro}
-          >
-            <AppText variant="caption" color={colors.lime} style={styles.goProText}>
-              Go Pro
+      {/* Profile — flat row (no border/shadow) */}
+      <View style={styles.profileRow}>
+        <View style={styles.avatar}>
+          <AppText style={styles.avatarText}>{initial}</AppText>
+        </View>
+        <View style={styles.flex1}>
+          <AppText variant="heading" style={styles.profileName}>
+            {displayName}
+          </AppText>
+          {userEmail ? (
+            <AppText variant="caption" color={colors.textFaint} style={styles.profileEmail}>
+              {userEmail}
             </AppText>
-          </Pressable>
-        ) : null}
+          ) : null}
+        </View>
       </View>
+
+      {/* Go Pro — compact ink pill, only when not subscribed */}
+      {!isSubscribed ? (
+        <Pressable
+          onPress={() => navigation.navigate('Paywall')}
+          accessibilityRole="button"
+          accessibilityLabel="Go Pro — unlock everything"
+          style={({ pressed }) => [styles.goProPill, pressed && styles.pressed]}
+        >
+          <Icon name="star" size={16} color={colors.lime} />
+          <AppText variant="label" color={colors.onAccent} style={styles.goProLabel}>
+            Go Pro
+          </AppText>
+          <AppText variant="caption" color={colors.textFaint}>
+            Unlock everything
+          </AppText>
+        </Pressable>
+      ) : null}
+
+      {/* Practice */}
+      <AppText variant="overline" color={colors.textFaint} style={styles.sectionLabel}>
+        PRACTICE
+      </AppText>
 
       {/* Setup as a sentence — tap the highlighted words */}
       <View style={styles.sentence}>
@@ -251,8 +293,12 @@ export function SettingsScreen() {
       ) : null}
 
       {/* Account */}
+      <AppText variant="overline" color={colors.textFaint} style={styles.sectionLabel}>
+        ACCOUNT
+      </AppText>
       <AccountRow label="Restore purchases" onPress={onRestore} disabled={busy} styles={styles} />
       <AccountRow label="Privacy & terms" onPress={() => Linking.openURL(PRIVACY_URL)} styles={styles} />
+      <AccountRow label="Sign out" onPress={onSignOut} disabled={busy} styles={styles} />
 
       <Pressable onPress={onDeleteData} style={styles.deleteRow} accessibilityRole="button" accessibilityLabel="Delete my data">
         <Icon name="trash-2" size={16} color={DANGER} />
@@ -354,18 +400,34 @@ function AccountRow({
 
 const makeStyles = () =>
   StyleSheet.create({
-    header: {
+    profileRow: {
       flexDirection: 'row',
-      justifyContent: 'space-between',
       alignItems: 'center',
+      gap: spacing.md,
+      paddingVertical: spacing.sm,
     },
-    goPro: {
+    avatar: {
+      width: 52,
+      height: 52,
+      borderRadius: radius.pill,
+      backgroundColor: colors.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    avatarText: { fontFamily: fonts.extrabold, fontSize: 22, color: colors.onLime },
+    profileName: { fontSize: 18 },
+    profileEmail: { marginTop: 1 },
+    goProPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
       backgroundColor: colors.accent,
       borderRadius: radius.pill,
-      paddingHorizontal: spacing.md - 2,
-      paddingVertical: 6,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm + 2,
+      marginTop: spacing.sm,
     },
-    goProText: { fontFamily: fonts.extrabold },
+    goProLabel: { flex: 1 },
 
     sentence: {
       flexDirection: 'row',
@@ -373,7 +435,7 @@ const makeStyles = () =>
       alignItems: 'center',
       columnGap: 6,
       rowGap: 8,
-      marginTop: spacing.lg,
+      marginTop: spacing.xs,
     },
     word: {
       fontSize: 25,

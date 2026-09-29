@@ -3,13 +3,21 @@
     "name": "Reflex Learn",
     "slug": "reflex",
     "version": "1.0.0",
-    "scheme": "reflex",
+    "scheme": [
+      "reflex",
+      "appwrite-callback-6a7d94830005ae18d573"
+    ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.tariqauwal.reflex"
+      "bundleIdentifier": "com.tariqauwal.reflex",
+      "usesAppleSignIn": true,
+      "bitcode": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.tariqauwal.reflex",
@@ -21,7 +29,15 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.INTERNET",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH"
       ]
     },
     "web": {
@@ -47,7 +63,9 @@
           "resizeMode": "contain",
           "backgroundColor": "#1E1B2E"
         }
-      ]
+      ],
+      "expo-web-browser",
+      "expo-apple-authentication"
     ],
     "extra": {
       "appwriteEndpoint": "https://cloud.appwrite.io/v1",
