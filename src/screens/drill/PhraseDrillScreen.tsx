@@ -1,11 +1,14 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText, Icon, WaveBars } from '../../components';
 import { fonts, radius, spacing } from '../../theme';
+import { entitled } from '../../config/features';
 import { useAppStore } from '../../store/useAppStore';
-import { slipperyPhrasings, type PhrasingMemory } from '../../lib/phrasingMemory';
+import { duePhrasings, slipperyPhrasings, type PhrasingMemory } from '../../lib/phrasingMemory';
+import { gradePhrase } from '../../services/phrasingStore';
+import { refreshPhrasings } from '../../services/appBootstrap';
 import { speak, stopSpeech } from '../../services/speech';
 import { haptics } from '../../lib/haptics';
 import { logEvent } from '../../services/analytics';
@@ -28,49 +31,100 @@ const MAX_SECONDS = 12;
 export function PhraseDrillScreen({ navigation }: Props) {
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
+  const userId = useAppStore((s) => s.userId);
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
   const reinforcePhrasing = useAppStore((s) => s.reinforcePhrasing);
 
-  // Snapshot the queue once so reinforcing (which changes the store) doesn't
-  // reshuffle the list mid-session.
+  // Snapshot the queue once — prefer items DUE for spaced review, falling back to
+  // the local "slippery" heuristic (offline / before the server store fills in).
   const targets = useRef<PhrasingMemory[]>(
-    slipperyPhrasings(useAppStore.getState().phrasings, MAX_PHRASES)
+    (() => {
+      const all = useAppStore.getState().phrasings;
+      const due = duePhrasings(all, MAX_PHRASES);
+      return due.length > 0 ? due : slipperyPhrasings(all, MAX_PHRASES);
+    })()
   ).current;
 
   const [index, setIndex] = useState(0);
   const [stage, setStage] = useState<'record' | 'confirm'>('record');
+  // Verification state: a spinner while grading, and an inline retry message.
+  const [checking, setChecking] = useState(false);
+  const [attemptMsg, setAttemptMsg] = useState<string | null>(null);
+  // Bumped to remount the recorder for a fresh attempt after a miss/no-speech.
+  const [attempt, setAttempt] = useState(0);
   const total = targets.length;
   const current = targets[index];
 
   const exit = () => {
     stopSpeech();
+    void refreshPhrasings();
     navigation.goBack();
   };
 
-  const onRepDone = useCallback(() => {
-    if (!current) return;
-    reinforcePhrasing(current.said);
-    haptics.success();
-    logEvent('rep_completed', { mode: 'speed_round', category: 'phrase_drill' });
-    setStage('confirm');
-  }, [current, reinforcePhrasing]);
+  // Verify the spoken attempt against the target natural phrasing. Only a real
+  // match advances mastery (server-owned) — silence/misses never count.
+  const onRepDone = useCallback(
+    async (uri: string | null, _meta: RepMeta) => {
+      if (!current) return;
+      if (!uri) {
+        setAttemptMsg("Didn't catch that — tap to try again.");
+        setAttempt((a) => a + 1);
+        return;
+      }
+      setChecking(true);
+      setAttemptMsg(null);
+      const result = await gradePhrase({
+        audioUri: uri,
+        target: current.natural,
+        phrasingId: current.serverId,
+        userId,
+        subscribed: entitled(isSubscribed, 'unlimited_reps'),
+      });
+      setChecking(false);
+
+      if (result.status === 'ok' && result.pass) {
+        reinforcePhrasing(current.said); // optimistic; server owns the schedule
+        haptics.success();
+        logEvent('rep_completed', { mode: 'speed_round', category: 'phrase_drill' });
+        setStage('confirm');
+        return;
+      }
+      if (result.status === 'no_speech') {
+        setAttemptMsg("Didn't catch that — say it out loud.");
+      } else if (result.status === 'ok') {
+        setAttemptMsg('Not quite. Listen, then say it again.');
+        speak(current.natural, { language: activeLanguage });
+      } else if (result.status === 'rep_limit') {
+        setAttemptMsg("You've hit today's practice limit. Come back tomorrow.");
+      } else {
+        setAttemptMsg("Couldn't check that — check your connection and try again.");
+      }
+      haptics.light();
+      setAttempt((a) => a + 1);
+    },
+    [current, userId, isSubscribed, reinforcePhrasing, activeLanguage]
+  );
 
   const next = () => {
     stopSpeech();
+    setAttemptMsg(null);
     if (index + 1 >= total) {
+      void refreshPhrasings();
       navigation.goBack();
     } else {
       setIndex((i) => i + 1);
+      setAttempt(0);
       setStage('record');
     }
   };
 
-  // No slippery phrases (shouldn't normally be reachable — the entry is hidden).
+  // No due/slippery phrases (shouldn't normally be reachable — the entry is hidden).
   if (total === 0 || !current) {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <View style={styles.center}>
           <AppText variant="title" color={PAPER} center>
-            Nothing slippery right now
+            Nothing to review right now
           </AppText>
           <AppText variant="body" color={MUTED} center style={styles.emptySub}>
             Keep practicing — phrases you keep missing will show up here to drill.
@@ -112,16 +166,14 @@ export function PhraseDrillScreen({ navigation }: Props) {
             instead of "{current.said}"
           </AppText>
         </View>
+        {attemptMsg ? (
+          <AppText variant="caption" color={CORAL} style={styles.attemptMsg}>
+            {attemptMsg}
+          </AppText>
+        ) : null}
       </View>
 
-      {stage === 'record' ? (
-        <Recorder
-          key={index}
-          countdownSeconds={countdownSeconds}
-          onDone={onRepDone}
-          onBack={exit}
-        />
-      ) : (
+      {stage === 'confirm' ? (
         <View style={styles.stage}>
           <View style={styles.checkDisc}>
             <Icon name="check" size={30} color={INK} />
@@ -146,6 +198,20 @@ export function PhraseDrillScreen({ navigation }: Props) {
             </AppText>
           </Pressable>
         </View>
+      ) : checking ? (
+        <View style={styles.stage}>
+          <ActivityIndicator color={LIME} />
+          <AppText variant="caption" color={MUTED}>
+            Checking how you said it…
+          </AppText>
+        </View>
+      ) : (
+        <Recorder
+          key={`${index}-${attempt}`}
+          countdownSeconds={countdownSeconds}
+          onDone={onRepDone}
+          onBack={exit}
+        />
       )}
     </SafeAreaView>
   );
@@ -257,6 +323,7 @@ const styles = StyleSheet.create({
   cueText: { fontSize: 26, lineHeight: 34 },
   insteadRow: { marginTop: spacing.sm },
   instead: { textDecorationLine: 'line-through' },
+  attemptMsg: { marginTop: spacing.md },
   stage: {
     gap: spacing.md,
     alignItems: 'center',

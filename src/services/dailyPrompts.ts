@@ -2,11 +2,44 @@ import { functions } from '../lib/appwrite';
 import { appwriteConfig, isAppwriteConfigured } from '../config/env';
 import { useAppStore, getActiveLanguage, type DrillMode } from '../store/useAppStore';
 import { promptTexts } from '../constants/prompts';
+import { assessSkill, type CueDifficulty } from '../lib/difficulty';
 import { prefetch } from './speech';
 
 const today = () => new Date().toISOString().slice(0, 10);
 // Offline fallback morning prompts, in the active practice language.
 const staticFallback = () => promptTexts(getActiveLanguage(), 'speed_round');
+
+// Phase 2 — the personalization signal sent with cue requests, so generated cues
+// steer toward the phrasings/structures this user keeps getting wrong (the
+// "forcing function"). Undefined for a user with no tracked mistakes yet, so
+// their cues stay fully generic.
+export interface CueFocus {
+  phrases: { natural: string; issueType: string }[];
+  errorTypes: string[];
+}
+
+// Phase 5 — how demanding the generated cues should be, from the user's tier.
+export function cueDifficulty(): CueDifficulty {
+  const s = useAppStore.getState();
+  return assessSkill(s.byLang[s.activeLanguage]).cue;
+}
+
+export function buildCueFocus(): CueFocus | undefined {
+  const items = useAppStore
+    .getState()
+    .phrasings.filter((p) => p.natural && p.status !== 'owned')
+    .sort(
+      (a, b) =>
+        b.count - b.fixedCount - (a.count - a.fixedCount) ||
+        (a.lastSeen < b.lastSeen ? 1 : -1)
+    )
+    .slice(0, 6);
+  if (items.length === 0) return undefined;
+  return {
+    phrases: items.map((p) => ({ natural: p.natural, issueType: p.issueType })),
+    errorTypes: Array.from(new Set(items.map((p) => p.issueType))).slice(0, 4),
+  };
+}
 
 // Step 6 — warm premium-voice audio for freshly-fetched prompts, so hands-free /
 // read-aloud playback is instant. Only when the user actually reads prompts
@@ -37,7 +70,7 @@ export async function ensureDailyPrompts(): Promise<string[]> {
   try {
     const execution = await functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify({ action: 'suggest_prompts', count: 6, language: getActiveLanguage() }),
+      JSON.stringify({ action: 'suggest_prompts', count: 6, language: getActiveLanguage(), focus: buildCueFocus(), difficulty: cueDifficulty() }),
       false
     );
     const parsed = JSON.parse(execution.responseBody || '{}');
@@ -78,7 +111,7 @@ export async function fetchSessionPrompts(mode: DrillMode, count: number): Promi
   try {
     const exec = functions.createExecution(
       appwriteConfig.analyzeFunctionId,
-      JSON.stringify({ action: 'suggest_prompts', style: mode, count, language: getActiveLanguage() }),
+      JSON.stringify({ action: 'suggest_prompts', style: mode, count, language: getActiveLanguage(), focus: buildCueFocus(), difficulty: cueDifficulty() }),
       false
     );
     // Cap the wait so a cold function never leaves the user staring at a spinner.

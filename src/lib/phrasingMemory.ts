@@ -10,6 +10,24 @@ export interface PhrasingMemory {
   count: number;
   lastSeen: string; // ISO
   fixedCount: number;
+  // Set when the item is backed by the server phrasing store (source of truth).
+  serverId?: string;
+  nextDueAt?: string; // ISO — when this phrasing is next due for spaced review
+  status?: 'learning' | 'review' | 'owned';
+}
+
+/** True when a phrasing is due for spaced review (nextDueAt in the past). */
+export function isDue(p: PhrasingMemory, now: number = Date.now()): boolean {
+  return !!p.nextDueAt && new Date(p.nextDueAt).getTime() <= now;
+}
+
+/** Phrasings due for review now, most-overdue first. */
+export function duePhrasings(phrasings: PhrasingMemory[], limit = 8): PhrasingMemory[] {
+  const now = Date.now();
+  return phrasings
+    .filter((p) => p.natural && isDue(p, now))
+    .sort((a, b) => (a.nextDueAt ?? '').localeCompare(b.nextDueAt ?? ''))
+    .slice(0, limit);
 }
 
 /** A rep's naturalness issue (structural — matches RepFeedback's issues). */
@@ -43,6 +61,20 @@ export function normalizePhrase(s: string): string {
     .trim();
 }
 
+// Robust dedup key (Phase 3): normalizePhrase minus articles (en + es), so
+// "do a mistake" / "do the mistake" collapse to one item. Must stay identical
+// to the server's phraseKey (analyze-rep/main.js) so both dedup the same way.
+const ARTICLES = new Set([
+  'a', 'an', 'the',
+  'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'lo', 'al', 'del',
+]);
+export function phraseKey(s: string): string {
+  return normalizePhrase(s)
+    .split(' ')
+    .filter((w) => w && !ARTICLES.has(w))
+    .join(' ');
+}
+
 // Fold one rep's issues into the memory. Rules (per spec):
 //  - Each issue: match on normalized `said`; found → count++ + lastSeen; else add.
 //  - fixedCount++ on an existing item ONLY when its issueType is present in THIS
@@ -55,8 +87,8 @@ export function applyRepToPhrasings(
   cap: number = MAX_ITEMS
 ): { next: PhrasingMemory[]; change: RepPhrasingChange } {
   const change: RepPhrasingChange = { seenAgain: [], fixed: [] };
-  const cleanIssues = issues.filter((i) => normalizePhrase(i.said));
-  const repSaids = new Set(cleanIssues.map((i) => normalizePhrase(i.said)));
+  const cleanIssues = issues.filter((i) => phraseKey(i.said));
+  const repSaids = new Set(cleanIssues.map((i) => phraseKey(i.said)));
   const repTypes = new Set(cleanIssues.map((i) => i.issue).filter(Boolean));
 
   let next = prev.map((p) => ({ ...p }));
@@ -64,7 +96,7 @@ export function applyRepToPhrasings(
   // fixedCount: existing items of a type that showed up this rep, but avoided.
   if (repTypes.size > 0) {
     for (const item of next) {
-      if (repTypes.has(item.issueType) && !repSaids.has(normalizePhrase(item.said))) {
+      if (repTypes.has(item.issueType) && !repSaids.has(phraseKey(item.said))) {
         item.fixedCount += 1;
         change.fixed.push({ said: item.said });
       }
@@ -74,8 +106,8 @@ export function applyRepToPhrasings(
   // counts: add or bump this rep's issues.
   for (const iss of cleanIssues) {
     const said = iss.said.trim();
-    const norm = normalizePhrase(said);
-    const existing = next.find((p) => normalizePhrase(p.said) === norm);
+    const norm = phraseKey(said);
+    const existing = next.find((p) => phraseKey(p.said) === norm);
     if (existing) {
       existing.count += 1;
       existing.lastSeen = now;

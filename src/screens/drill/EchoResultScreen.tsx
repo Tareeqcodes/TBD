@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Screen, AppText, Button, Icon } from '../../components';
 import { colors, radius, spacing, stickerShadow, useThemedStyles } from '../../theme';
 import { speak, stopSpeech } from '../../services/speech';
+import { entitled } from '../../config/features';
+import { gradePhrase, type GradePhraseResult } from '../../services/phrasingStore';
 import { useAppStore } from '../../store/useAppStore';
 import { haptics } from '../../lib/haptics';
 import { logEvent } from '../../services/analytics';
@@ -12,25 +14,55 @@ import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EchoResult'>;
 
-// Echo is deliberate practice, not a graded rep: re-recording the natural
-// phrasing so it "lands in your mouth". We keep it instant and always free —
-// no analysis cost, no daily-cap hit — and let the user compare their echo with
-// the model straight away.
+// Echo = shadowing: hear the natural version, say it back, and get told whether
+// it landed. It verifies the imitation against the target (grade_phrase) and
+// nudges a retry until it's close — that's how a correction moves from
+// "recognised" to "automatic". Deliberate practice, so it never touches the
+// spaced-review schedule (no phrasingId passed).
+type Verdict = 'checking' | 'pass' | 'close' | 'miss' | 'silent' | 'ungraded';
+
 export function EchoResultScreen({ route, navigation }: Props) {
   const styles = useThemedStyles(makeStyles);
   const { target, audioUri } = route.params;
   const activeLanguage = useAppStore((s) => s.activeLanguage);
+  const userId = useAppStore((s) => s.userId);
+  const isSubscribed = useAppStore((s) => s.isSubscribed);
 
   const player = useAudioPlayer(audioUri ?? undefined);
   const status = useAudioPlayerStatus(player);
   const [speaking, setSpeaking] = useState(false);
+  const [verdict, setVerdict] = useState<Verdict>(audioUri ? 'checking' : 'ungraded');
 
   const pop = useRef(new Animated.Value(0)).current;
+
+  // Grade the imitation once on mount.
   useEffect(() => {
-    haptics.success();
-    logEvent('echo_completed', {});
-    Animated.spring(pop, { toValue: 1, friction: 5, tension: 90, useNativeDriver: true }).start();
-  }, [pop]);
+    let active = true;
+    (async () => {
+      if (!audioUri) return;
+      const res: GradePhraseResult = await gradePhrase({
+        audioUri,
+        target,
+        userId,
+        subscribed: entitled(isSubscribed, 'unlimited_reps'),
+      });
+      if (!active) return;
+      let v: Verdict;
+      if (res.status === 'no_speech') v = 'silent';
+      else if (res.status === 'ok' && res.pass) v = 'pass';
+      else if (res.status === 'ok' && (res.closeness ?? 0) >= 0.4) v = 'close';
+      else if (res.status === 'ok') v = 'miss';
+      else v = 'ungraded'; // offline / not configured — don't punish the user
+      setVerdict(v);
+      logEvent('echo_completed', { pass: v === 'pass', closeness: res.closeness ?? null });
+      if (v === 'pass') haptics.success();
+      else haptics.light();
+      Animated.spring(pop, { toValue: 1, friction: 5, tension: 90, useNativeDriver: true }).start();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [audioUri, target, userId, isSubscribed, pop]);
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
@@ -38,6 +70,9 @@ export function EchoResultScreen({ route, navigation }: Props) {
       stopSpeech();
     };
   }, []);
+
+  const landed = verdict === 'pass';
+  const copy = VERDICT_COPY[verdict];
 
   const playMine = () => {
     if (!audioUri) return;
@@ -58,22 +93,32 @@ export function EchoResultScreen({ route, navigation }: Props) {
     speak(target, { language: activeLanguage, onDone: () => setSpeaking(false) });
   };
 
+  const echoAgain = () =>
+    navigation.replace('DrillSession', {
+      mode: 'speed_round',
+      sessionLength: 'quick',
+      echoTarget: target,
+    });
+
   return (
     <Screen>
       <View style={styles.body}>
-        <Animated.View
-          style={[
-            styles.check,
-            { transform: [{ scale: pop }] },
-          ]}
-        >
-          <Icon name="check" size={40} color={colors.onLime} />
-        </Animated.View>
+        {verdict === 'checking' ? (
+          <View style={[styles.check, styles.checkNeutral]}>
+            <ActivityIndicator color={colors.onLime} />
+          </View>
+        ) : (
+          <Animated.View
+            style={[styles.check, !landed && styles.checkMiss, { transform: [{ scale: pop }] }]}
+          >
+            <Icon name={landed ? 'check' : 'rotate-ccw'} size={38} color={colors.onLime} />
+          </Animated.View>
+        )}
         <AppText variant="largeTitle" center style={styles.title}>
-          That landed.
+          {copy.title}
         </AppText>
         <AppText variant="body" color={colors.textMuted} center style={styles.sub}>
-          Say it a couple more times and it's yours. Compare yours with the natural version.
+          {copy.sub}
         </AppText>
 
         <View style={styles.card}>
@@ -103,23 +148,27 @@ export function EchoResultScreen({ route, navigation }: Props) {
       </View>
 
       <View style={styles.footer}>
+        {/* On a miss, echoing again is the primary action; on a pass it's optional. */}
         <Button
           label="Echo again"
-          variant="secondary"
+          variant={landed ? 'secondary' : 'primary'}
           icon="rotate-ccw"
-          onPress={() =>
-            navigation.replace('DrillSession', {
-              mode: 'speed_round',
-              sessionLength: 'quick',
-              echoTarget: target,
-            })
-          }
+          onPress={echoAgain}
         />
-        <Button label="Done" onPress={() => navigation.goBack()} />
+        <Button label="Done" variant={landed ? 'primary' : 'secondary'} onPress={() => navigation.goBack()} />
       </View>
     </Screen>
   );
 }
+
+const VERDICT_COPY: Record<Verdict, { title: string; sub: string }> = {
+  checking: { title: 'One sec…', sub: 'Checking how that landed.' },
+  pass: { title: 'Nailed it.', sub: "Say it a couple more times and it's yours." },
+  close: { title: 'So close.', sub: 'Listen to the natural version, then echo it once more.' },
+  miss: { title: 'Give it another go.', sub: 'Hear the natural version, then say it back as closely as you can.' },
+  silent: { title: "Didn't catch that.", sub: 'Tap Echo again and say it out loud.' },
+  ungraded: { title: 'That landed.', sub: 'Compare yours with the natural version, and say it a couple more times.' },
+};
 
 const makeStyles = () =>
   StyleSheet.create({
@@ -139,6 +188,8 @@ const makeStyles = () =>
       justifyContent: 'center',
       ...stickerShadow(colors.borderStrong, 5, 5),
     },
+    checkNeutral: { backgroundColor: colors.lime },
+    checkMiss: { backgroundColor: colors.coral },
     title: { marginTop: spacing.lg },
     sub: { marginTop: spacing.sm, maxWidth: 300 },
     card: {

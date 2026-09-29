@@ -13,7 +13,7 @@ import { BADGE_RULES, type BadgeId } from '../lib/badges';
 import { coachTipFor } from '../lib/coaching';
 import {
   applyRepToPhrasings,
-  normalizePhrase,
+  phraseKey,
   type PhrasingMemory,
   type RepIssue,
   type RepPhrasingChange,
@@ -293,6 +293,8 @@ interface AppState {
   completeRep: (input: RepInput) => RepOutcome;
   /** Fold a rep's naturalness issues into the local phrasing memory. */
   recordRepPhrasings: (issues: RepIssue[]) => RepPhrasingChange;
+  /** Replace the local phrasing list from the server (source of truth). */
+  hydratePhrasings: (list: PhrasingMemory[]) => void;
   /**
    * Credit a deliberate practice of a slippery phrase (the "Drill your slippery
    * phrases" session): bumps its fixedCount so it graduates toward "owned".
@@ -471,6 +473,8 @@ export const useAppStore = create<AppState>()(
           sessionXp: 0,
         }),
 
+      hydratePhrasings: (list) => set({ phrasings: list }),
+
       recordRepPhrasings: (issues) => {
         const now = new Date().toISOString();
         const s = get();
@@ -485,11 +489,11 @@ export const useAppStore = create<AppState>()(
       },
 
       reinforcePhrasing: (said) => {
-        const norm = normalizePhrase(said);
+        const norm = phraseKey(said);
         const now = new Date().toISOString();
         set((s) => ({
           phrasings: s.phrasings.map((p) =>
-            normalizePhrase(p.said) === norm
+            phraseKey(p.said) === norm
               ? { ...p, fixedCount: p.fixedCount + 1, lastSeen: now }
               : p
           ),

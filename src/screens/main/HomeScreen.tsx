@@ -9,8 +9,9 @@ import { colors, fonts, INK, radius, shadows, spacing, stickerShadow, useThemedS
 import { usePressScale } from '../../hooks/usePressScale';
 import { isRecapAvailable } from '../../lib/recap';
 import { weakCategory } from '../../lib/coaching';
-import { homePhrasingMessage } from '../../lib/phrasingMemory';
+import { homePhrasingMessage, duePhrasings } from '../../lib/phrasingMemory';
 import { fetchSessionPrompts, warmCueAudio } from '../../services/dailyPrompts';
+import { refreshPhrasings } from '../../services/appBootstrap';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
 import { PROMPTS_PER_SESSION, type PromptCategory } from '../../constants/prompts';
@@ -58,6 +59,7 @@ export function HomeScreen({ navigation }: Props) {
   const weak = useMemo(() => weakCategory(repLog), [repLog]);
   const phrasings = useAppStore((s) => s.phrasings);
   const phrasingLine = useMemo(() => homePhrasingMessage(phrasings), [phrasings]);
+  const dueCount = useMemo(() => duePhrasings(phrasings, 99).length, [phrasings]);
 
   const activeLanguage = useAppStore((s) => s.activeLanguage);
   const languages = useAppStore((s) => s.languages);
@@ -122,6 +124,9 @@ export function HomeScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       startingRef.current = false;
+      // Resync the weakness profile from the server after any session (reps,
+      // curveballs, phrase drills all write phrasings server-side).
+      void refreshPhrasings();
     }, [])
   );
 
@@ -200,6 +205,13 @@ export function HomeScreen({ navigation }: Props) {
           : 'A quick session today keeps it alive.'}
       </AppText>
     </View>
+  ) : dueCount > 0 ? (
+    <NudgeCard
+      badge="DUE"
+      title={`${dueCount} ${dueCount === 1 ? 'phrase' : 'phrases'} to lock in`}
+      subtitle="Say each one right to make it stick."
+      onPress={() => navigation.navigate('PhraseDrill')}
+    />
   ) : weak ? (
     <NudgeCard
       badge={weak.label.slice(0, 2).toUpperCase()}

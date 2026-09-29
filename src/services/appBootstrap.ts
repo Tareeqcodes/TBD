@@ -1,5 +1,6 @@
 import { useAppStore } from '../store/useAppStore';
 import { loadProgress, saveProgress, mergeProgress, startProgressSync, localSnapshot } from './progress';
+import { fetchPhrasings } from './phrasingStore';
 import { initPurchases } from './purchases';
 import { logEvent } from './analytics';
 
@@ -26,4 +27,18 @@ export async function initAfterAuth(userId: string): Promise<void> {
     saveProgress(userId, local);
   }
   startProgressSync(userId);
+
+  // Pull the account's weakness profile (phrasings) so the Phrasebook + spaced
+  // review reflect this user on every device. Best-effort — local memory stands
+  // in when the server store isn't configured or is offline.
+  const phrasings = await fetchPhrasings(userId);
+  if (phrasings.length > 0) useAppStore.getState().hydratePhrasings(phrasings);
+}
+
+/** Refresh the phrasing profile from the server (after reps / phrase drills). */
+export async function refreshPhrasings(): Promise<void> {
+  const { userId, hydratePhrasings } = useAppStore.getState();
+  if (!userId) return;
+  const phrasings = await fetchPhrasings(userId);
+  if (phrasings.length > 0) hydratePhrasings(phrasings);
 }

@@ -115,7 +115,7 @@ export default async ({ req, res, log, error }) => {
     try {
       const guard = await usageGuard({ req, action: 'suggest_prompts', subscribed: body.subscribed, log });
       if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
-      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language, log);
+      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language, log, body.focus, body.difficulty);
       return res.json({ status: 'ok', prompts });
     } catch (e) {
       error(`Prompt suggestion failed: ${e.message}`);
@@ -244,6 +244,38 @@ export default async ({ req, res, log, error }) => {
     }
   }
 
+  // --- Action: verify a spoken fix in the "drill your slippery phrases" flow ---
+  // Transcribes the attempt and checks it against the target natural phrasing
+  // (Whisper only — no Claude). On a real match it advances mastery and pushes
+  // the item's spaced-repetition due date out; silence never counts as a pass.
+  if (body.action === 'grade_phrase') {
+    const gpUser = body.userId;
+    const gpLang = langOf(body.language);
+    if (!body.audioBase64 || !body.target) {
+      return res.json({ status: 'error', message: 'Missing audio or target.' });
+    }
+    const guard = await usageGuard({ req, userId: gpUser, action: 'grade_phrase', subscribed: body.subscribed, log });
+    if (guard.limited) return res.json({ status: 'rep_limit' });
+    try {
+      const buf = Buffer.from(body.audioBase64, 'base64');
+      const t = await transcribe(buf, body.mimeType || 'audio/m4a', gpLang.whisper);
+      if (t.noSpeech) {
+        if (guard.charged) await refundUsage({ req, userId: gpUser, action: 'grade_phrase', log });
+        return res.json({ status: 'no_speech' });
+      }
+      const closeness = phraseSimilarity(t.text, body.target);
+      const pass = closeness >= 0.6;
+      if (body.phrasingId && gpUser) {
+        await updatePhrasingReview({ req, phrasingId: body.phrasingId, pass, log });
+      }
+      return res.json({ status: 'ok', transcript: t.text, pass, closeness });
+    } catch (e) {
+      if (guard.charged) await refundUsage({ req, userId: gpUser, action: 'grade_phrase', log });
+      error(`Grade phrase failed: ${e.message}`);
+      return res.json({ status: 'error', message: 'Could not grade the phrase.' });
+    }
+  }
+
   const { audioBase64, mimeType, mode, promptText, category, userId, subscribed, language } = body;
   if (!audioBase64) {
     return res.json({ status: 'error', message: 'Missing audio.' });
@@ -277,7 +309,7 @@ export default async ({ req, res, log, error }) => {
   // --- 2. Claude feedback (degrade gracefully — playback + transcript still useful) ---
   let feedback = null;
   try {
-    feedback = await gradeRep({ transcript, mode, promptText, language, log });
+    feedback = await gradeRep({ transcript, mode, promptText, language, history: body.history, log });
   } catch (e) {
     error(`Claude failed: ${e.message}`);
   }
@@ -339,7 +371,8 @@ async function recordPhrasingItems({ req, userId, language, promptText, category
       const said = (iss.said || '').trim();
       const natural = (iss.better || '').trim();
       if (!said || !natural) continue;
-      const normalizedSaid = normalizePhrase(said);
+      // Robust dedup key (article-insensitive) so near-duplicate slips merge.
+      const normalizedSaid = phraseKey(said);
       if (!normalizedSaid) continue;
 
       const existing = await db.listDocuments(dbId, colId, [
@@ -403,6 +436,20 @@ function normalizePhrase(s) {
     .trim();
 }
 
+// Phase 3 — robust dedup key. On top of normalizePhrase, drop leading/among
+// articles (en + es) so "do a mistake" / "do the mistake" collapse to one item
+// instead of counting as two separate slips. Deliberately conservative — real
+// inflection/lemma merging needs a proper lemmatizer (deferred). Must match the
+// client's phraseKey ([phrasingMemory.ts]) so both sides dedup identically.
+const ARTICLES = new Set([
+  'a', 'an', 'the',
+  'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'lo', 'al', 'del',
+]);
+export function phraseKey(s) {
+  const toks = normalizePhrase(s).split(' ').filter((w) => w && !ARTICLES.has(w));
+  return toks.join(' ');
+}
+
 // Deterministic short id for the prompt a phrasing came from. The client sends
 // promptText (there's no stable prompt id in the payload), so we hash the
 // normalized text — the same prompt always yields the same slug.
@@ -412,6 +459,74 @@ function promptSlug(promptText) {
   let h = 5381;
   for (let i = 0; i < norm.length; i++) h = ((h << 5) + h + norm.charCodeAt(i)) | 0;
   return `p_${(h >>> 0).toString(36)}`;
+}
+
+// --- Spaced repetition (drill-your-slippery-phrases verification) -----------
+// Expanding review intervals (days) keyed by how many times the user has said
+// the fix correctly in a row. Leitner-style.
+const SPACED_INTERVALS_DAYS = [1, 3, 7, 16, 35, 90];
+const addDaysISO = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+// Pure spaced-repetition transition — given the prior streak and whether this
+// attempt passed, returns the next {timesCorrect, nextDueAt, status}. Exported
+// for unit tests (no I/O).
+export function computeReview(prevTimesCorrect, pass) {
+  if (pass) {
+    const timesCorrect = (prevTimesCorrect ?? 0) + 1;
+    const idx = Math.min(timesCorrect - 1, SPACED_INTERVALS_DAYS.length - 1);
+    const status = timesCorrect >= 5 ? 'owned' : timesCorrect >= 3 ? 'review' : 'learning';
+    return { timesCorrect, nextDueAt: addDaysISO(SPACED_INTERVALS_DAYS[idx]), status };
+  }
+  return { timesCorrect: 0, nextDueAt: addDaysISO(1), status: 'learning' };
+}
+
+// How much of the TARGET phrasing the attempt actually reproduced (0..1), by
+// word-bigram coverage: the fraction of the target's adjacent word pairs that
+// appear in the attempt. This tolerates extra filler words ("um", "you know")
+// but is strict about the word choice INSIDE the phrase — a single wrong word
+// (e.g. "did a decision" for "made a decision") breaks its bigrams and fails,
+// which is exactly the collocation error the drill exists to fix. Falls back to
+// word presence for one-word targets.
+export function phraseSimilarity(attempt, target) {
+  const words = (s) => normalizePhrase(s).split(' ').filter(Boolean);
+  const bigrams = (t) => t.slice(0, -1).map((w, i) => `${w} ${t[i + 1]}`);
+  const at = words(attempt);
+  const tt = words(target);
+  if (at.length === 0 || tt.length === 0) return 0;
+  if (tt.length === 1) return at.includes(tt[0]) ? 1 : 0;
+  const attemptBigrams = new Set(bigrams(at));
+  const targetBigrams = bigrams(tt);
+  let hit = 0;
+  for (const g of targetBigrams) if (attemptBigrams.has(g)) hit++;
+  return hit / targetBigrams.length;
+}
+
+// Advance (pass) or reset (miss) a phrasing's spaced-repetition schedule after a
+// verified drill attempt. Server owns scheduling so it can't be spoofed. Never
+// throws (a DB hiccup mustn't fail the drill).
+async function updatePhrasingReview({ req, phrasingId, pass, log }) {
+  const dbId = process.env.PHRASING_DATABASE_ID;
+  const colId = process.env.PHRASING_COLLECTION_ID;
+  if (!dbId || !colId || !phrasingId) return;
+  try {
+    const { Client, Databases } = await import('node-appwrite');
+    const apiKey = req.headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY;
+    const client = new Client()
+      .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
+      .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
+      .setKey(apiKey);
+    const db = new Databases(client);
+    const doc = await db.getDocument(dbId, colId, phrasingId);
+    const { timesCorrect, nextDueAt, status } = computeReview(doc.timesCorrect ?? 0, pass);
+    await db.updateDocument(dbId, colId, phrasingId, {
+      timesCorrect,
+      nextDueAt,
+      status,
+      lastSeenAt: new Date().toISOString(),
+    });
+  } catch (e) {
+    log(`Phrasing review update skipped: ${e.message}`);
+  }
 }
 
 // Phrases Whisper commonly HALLUCINATES on silence/noise (its training data is
@@ -569,7 +684,24 @@ async function callStructured({ model, effort = 'low', system, messages, schema,
   }
 }
 
-async function gradeRep({ transcript, mode, promptText, language, log }) {
+// Phase 3 — grading with memory. Give the grader the learner's recurring
+// naturalness errors so it prioritizes chronic patterns and catches repeats,
+// instead of grading each rep blind. `history` = [{said, better, issueType}].
+export function gradingMemory(history) {
+  const items = Array.isArray(history)
+    ? history.filter((h) => h && typeof h.better === 'string' && h.better.trim()).slice(0, 6)
+    : [];
+  if (items.length === 0) return '';
+  const list = items
+    .map((h) => {
+      const type = h.issueType && h.issueType !== 'other' ? ` (${String(h.issueType).replace(/_/g, ' ')})` : '';
+      return `- "${h.said}" → "${h.better}"${type}`;
+    })
+    .join('\n');
+  return `\n\nThis learner recurrently makes these naturalness errors:\n${list}\nWatch for these patterns specifically: if this response repeats one of them (or the same TYPE of error), include it in naturalness_issues — catching a recurring slip matters more than finding a new one. Never invent an issue that isn't actually there.`;
+}
+
+async function gradeRep({ transcript, mode, promptText, language, history, log }) {
 
   const userPrompt = [
     `Drill mode: ${mode === 'sentence_completion' ? 'Sentence Completion' : 'Speed Round'}`,
@@ -577,6 +709,7 @@ async function gradeRep({ transcript, mode, promptText, language, log }) {
     '',
     'Their spoken response (Whisper transcript):',
     `"""${transcript}"""`,
+    gradingMemory(history),
   ].join('\n');
 
   // Naturalness/collocation judgment is subtler than the old classification —
@@ -626,7 +759,42 @@ const PROMPT_STYLES = {
 };
 
 // Generate a fresh, varied set of speaking prompts (morning or curveball style).
-async function suggestPrompts(count, style, language, log) {
+// Build the personalization block (Phase 2) that steers cues toward the
+// phrasings/structures this learner keeps getting wrong — the "forcing
+// function". `focus` (optional, from the client) = { phrases:[{natural,issueType}],
+// errorTypes:[], weakCategory }. Returns '' when there's nothing to personalize,
+// so a new user's cues stay fully generic.
+export function focusDirective(focus, style, langName) {
+  if (!focus || typeof focus !== 'object') return '';
+  const phrases = Array.isArray(focus.phrases)
+    ? focus.phrases.filter((p) => p && typeof p.natural === 'string' && p.natural.trim()).slice(0, 6)
+    : [];
+  if (phrases.length === 0) return '';
+  const list = phrases
+    .map((p) => {
+      const type = p.issueType && p.issueType !== 'other' ? ` (${String(p.issueType).replace(/_/g, ' ')})` : '';
+      return `- "${p.natural.trim()}"${type}`;
+    })
+    .join('\n');
+  const forcing =
+    style === 'sentence_completion'
+      ? `Design some of the stems so that finishing them naturally pulls for these ${langName} phrasings/structures (set up the situation; let the learner supply the phrasing).`
+      : `Steer about half of the prompts toward everyday situations where a natural answer would use these ${langName} phrasings/structures — do NOT quote them, just make the learner reach for them. Keep the other half varied and fresh.`;
+  return `\n\nPERSONALIZE FOR THIS LEARNER. They are practising to make these correct phrasings automatic:\n${list}\n${forcing}\nNever say or hint that the prompts are personalized.`;
+}
+
+// Phase 5 — scale cue demand to the learner's tier. 'steady' is the long-standing
+// default (no directive → unchanged behavior for callers that don't send one).
+const DIFFICULTY_CUE_RULES = {
+  easy: 'DIFFICULTY: keep these prompts easy — concrete, everyday, answerable in a sentence or two. Nothing abstract or argumentative.',
+  stretch: 'DIFFICULTY: make these prompts demanding — abstract questions, opinions to defend, hypotheticals and trade-offs that require a longer, structured, nuanced answer.',
+};
+export function difficultyDirective(difficulty) {
+  const rule = DIFFICULTY_CUE_RULES[difficulty];
+  return rule ? `\n\n${rule}` : '';
+}
+
+async function suggestPrompts(count, style, language, log, focus, difficulty) {
   const lang = langOf(language);
   const n = Math.min(Math.max(count, 3), 10);
   const template = (PROMPT_STYLES[style] ?? PROMPT_STYLES.morning)
@@ -634,12 +802,14 @@ async function suggestPrompts(count, style, language, log) {
     .replace('{lang}', lang.name);
   // Be explicit so the prompts come back IN the target language.
   const langDirective = language === 'es' ? `\n\nWrite every prompt entirely in ${lang.name}.` : '';
+  const focusBlock = focusDirective(focus, style, lang.name);
+  const difficultyBlock = difficultyDirective(difficulty);
   // Cue generation is a light task — Haiku is much faster (snappier drill
   // start) and cheaper, with no quality loss for short speaking prompts.
   const parsed = await callStructured({
     model: 'claude-haiku-4-5-20251001',
     effort: 'low',
-    system: `${template}${langDirective}\n\nReturn only the JSON.`,
+    system: `${template}${langDirective}${focusBlock}${difficultyBlock}\n\nReturn only the JSON.`,
     messages: [{ role: 'user', content: `Give me ${n} ${style} prompts in ${lang.name}.` }],
     schema: PROMPTS_SCHEMA,
     schemaName: 'practice_prompts',
@@ -892,6 +1062,7 @@ const ACTION_COST = {
   suggest_prompts: 0.008,
   suggest_response_hint: 0.005, // Haiku, short output — can fire once per rep
   mint_live_token: 0.001, // no AI cost — just anti-abuse accounting for room minting
+  grade_phrase: 0.006, // Whisper only — verifies a spoken fix in phrase drills
 };
 
 const GLOBAL_KEY = '__global__';
@@ -906,12 +1077,14 @@ function perUserLimit(action, subscribed) {
     if (action === 'converse') return Number(process.env.FAIR_USE_CONVERSE_PER_DAY ?? 20);
     if (action === 'mint_live_token') return 40;
     if (action === 'suggest_response_hint') return 60;
+    if (action === 'grade_phrase') return 120;
     return null;
   }
   if (action === 'rep') return Number(process.env.FREE_REPS_PER_DAY ?? 5);
   if (action === 'converse') return 6;
   if (action === 'mint_live_token') return 10;
   if (action === 'suggest_response_hint') return 15;
+  if (action === 'grade_phrase') return 20;
   return null;
 }
 

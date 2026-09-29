@@ -13,6 +13,7 @@ import { Screen, AppText, Icon, WaveBars } from '../components';
 import { colors, fonts, radius, spacing, useThemedStyles } from '../theme';
 import { getLivePersona, hasHeroPersona } from '../constants/livePersonas';
 import { naturalnessLabel } from '../lib/metrics';
+import { assessSkill } from '../lib/difficulty';
 import { speak as speakAloud, stopSpeech } from '../services/speech';
 import { logEvent } from '../services/analytics';
 import { haptics } from '../lib/haptics';
@@ -96,7 +97,11 @@ export function LiveRehearsalScreen({ route, navigation }: Props) {
   const recorderState = useAudioRecorderState(recorder);
 
   const [stage, setStage] = useState<Stage>('brief');
-  const [difficulty, setDifficulty] = useState<Difficulty>('Realistic');
+  // Adaptive default (Phase 5): start on the tier the user's recent reps earn —
+  // still fully overridable via the HOW HARD pills below.
+  const [difficulty, setDifficulty] = useState<Difficulty>(
+    () => assessSkill(useAppStore.getState().byLang[useAppStore.getState().activeLanguage]).rehearsal
+  );
   const [micDenied, setMicDenied] = useState(false);
   const [turnPhase, setTurnPhase] = useState<TurnPhase>('thinking');
   const [turnIndex, setTurnIndex] = useState(0);

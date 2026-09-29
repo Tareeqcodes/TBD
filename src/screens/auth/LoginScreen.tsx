@@ -1,58 +1,36 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
-import * as AppleAuthentication from 'expo-apple-authentication';
+import React, { useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Screen, AppText, Icon, useToast } from '../../components';
-import { colors, fonts, radius, spacing, stickerShadow, useThemedStyles } from '../../theme';
+import { AppText, Icon, useToast } from '../../components';
+import { fonts, spacing } from '../../theme';
 import { useAppStore } from '../../store/useAppStore';
-import {
-  signInWithApple,
-  signInWithGoogle,
-  isAppleAuthAvailable,
-  AUTH_CANCELLED,
-} from '../../services/session';
+import { signInWithApple, signInWithGoogle, AUTH_CANCELLED } from '../../services/session';
 import { initAfterAuth } from '../../services/appBootstrap';
 import { logEvent } from '../../services/analytics';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 
-// Sign-in gate (design 11 / 11a / 11b). Cream, minimal. Apple (native sheet,
-// iOS) + Google (web OAuth). Mandatory — no skip. A returning user (remembered
-// name) gets a "welcome back" treatment; a first-time user gets the value prop.
+// Fixed "focus-surface" palette from the design (cream, ink) — like the drill
+// screens, this entry surface doesn't follow light/dark.
+const PAPER = '#FDFBF4';
+const INK = '#171512';
+const CREAM = '#FDFBF4';
+const FAINT = '#6B665C';
+const LIME = '#C8F04A';
+
+// Sign-in gate (design 11 / 11b). First-time users see the "Reflex Learn." value
+// prop; a returning user (remembered name) sees the "¿Seguimos?" welcome-back
+// with their profile. Apple (iOS) + Google. Mandatory — no skip.
 export function LoginScreen(_props: Props) {
-  const styles = useThemedStyles(makeStyles);
   const showToast = useToast();
   const setAuthUser = useAppStore((s) => s.setAuthUser);
-  const rememberedName = useAppStore((s) => s.userName);
-  const returning = !!rememberedName;
+  // We use the persisted session flag only to switch the greeting — no PII shown.
+  const returning = useAppStore((s) => s.userName != null);
 
-  const [appleAvailable, setAppleAvailable] = useState(false);
   const [busy, setBusy] = useState<null | 'apple' | 'google'>(null);
-
-  useEffect(() => {
-    let active = true;
-    isAppleAuthAvailable().then((ok) => {
-      if (active) setAppleAvailable(ok && Platform.OS === 'ios');
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Gentle breathe on the lime mark.
-  const breathe = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, { toValue: 1, duration: 1700, useNativeDriver: true }),
-        Animated.timing(breathe, { toValue: 0, duration: 1700, useNativeDriver: true }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [breathe]);
-  const scale = breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] });
 
   const runSignIn = async (provider: 'apple' | 'google', fn: () => Promise<any>) => {
     if (busy) return;
@@ -61,7 +39,6 @@ export function LoginScreen(_props: Props) {
       const user = await fn();
       setAuthUser(user);
       logEvent('sign_in', { provider });
-      // The navigator switches to Main once userId is set; kick off cloud sync.
       await initAfterAuth(user.id);
     } catch (e: any) {
       if (e?.message !== AUTH_CANCELLED) {
@@ -73,39 +50,39 @@ export function LoginScreen(_props: Props) {
   };
 
   return (
-    <Screen>
-      <View style={styles.body}>
-        <Animated.View style={[styles.disc, { transform: [{ scale }] }]}>
-          <Icon name="mic" size={46} color={colors.onLime} />
-        </Animated.View>
-
-        <AppText style={styles.headline}>
-          {returning ? `Welcome\nback.` : `Save your\nprogress.`}
-        </AppText>
-        <AppText variant="body" color={colors.textMuted} style={styles.sub}>
-          {returning
-            ? 'Sign back in to pick up your streak, phrasebook, and progress.'
-            : 'Sign in to keep your streak, phrasebook, and progress on every device.'}
-        </AppText>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {/* Brand lockup */}
+      <View style={styles.brand}>
+        <View style={styles.dot} />
+        <AppText style={styles.wordmark}>Reflex</AppText>
       </View>
 
-      <View style={styles.footer}>
-        {appleAvailable ? (
-          <View style={styles.appleWrap}>
+      {/* Body — anchored to the bottom, above the buttons */}
+      <View style={styles.body}>
+        <AppText style={styles.overline}>SIGN IN</AppText>
+        <AppText style={styles.headline}>{returning ? 'Welcome back.' : 'Reflex Learn.'}</AppText>
+      </View>
+
+      {/* Buttons */}
+      <View style={styles.actions}>
+        {Platform.OS === 'ios' ? (
+          <Pressable
+            onPress={() => runSignIn('apple', signInWithApple)}
+            disabled={!!busy}
+            accessibilityRole="button"
+            accessibilityLabel="Continue with Apple"
+            accessibilityState={{ disabled: !!busy, busy: busy === 'apple' }}
+            style={({ pressed }) => [styles.btn, styles.appleBtn, pressed && styles.pressed, !!busy && styles.dim]}
+          >
             {busy === 'apple' ? (
-              <View style={[styles.appleBtn, styles.appleBusy]}>
-                <ActivityIndicator color="#FFFFFF" />
-              </View>
+              <ActivityIndicator color={CREAM} />
             ) : (
-              <AppleAuthentication.AppleAuthenticationButton
-                buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-                cornerRadius={radius.pill}
-                style={styles.appleBtn}
-                onPress={() => runSignIn('apple', signInWithApple)}
-              />
+              <>
+                <AppleLogo />
+                <AppText style={[styles.btnLabel, { color: CREAM }]}>Continue with Apple</AppText>
+              </>
             )}
-          </View>
+          </Pressable>
         ) : null}
 
         <Pressable
@@ -114,86 +91,100 @@ export function LoginScreen(_props: Props) {
           accessibilityRole="button"
           accessibilityLabel="Continue with Google"
           accessibilityState={{ disabled: !!busy, busy: busy === 'google' }}
-          style={({ pressed }) => [styles.googleBtn, pressed && styles.pressed, !!busy && styles.dim]}
+          style={({ pressed }) => [styles.btn, styles.googleBtn, pressed && styles.pressed, !!busy && styles.dim]}
         >
           {busy === 'google' ? (
-            <ActivityIndicator color={colors.text} />
+            <ActivityIndicator color={INK} />
           ) : (
             <>
-              <GoogleG />
-              <AppText variant="label">Continue with Google</AppText>
+              <GoogleLogo />
+              <AppText style={[styles.btnLabel, { color: INK }]}>Continue with Google</AppText>
             </>
           )}
         </Pressable>
 
-        <AppText variant="caption" color={colors.textFaint} center style={styles.fine}>
-          We only use this to save your progress. No posts, ever.
-        </AppText>
+        <View style={styles.fineRow}>
+          <Icon name="lock" size={13} color={FAINT} />
+          <AppText style={styles.fine}>Your voice never leaves this phone.</AppText>
+        </View>
       </View>
-    </Screen>
+    </SafeAreaView>
   );
 }
 
-// A small multi-color "G" mark (Feather has no brand glyphs).
-function GoogleG() {
+// Apple logo (design path, viewBox 0 0 24 24).
+function AppleLogo({ size = 19 }: { size?: number }) {
   return (
-    <View style={ggStyles.wrap}>
-      <AppText style={ggStyles.g}>G</AppText>
-    </View>
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        fill={CREAM}
+        d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"
+      />
+    </Svg>
   );
 }
-const ggStyles = StyleSheet.create({
-  wrap: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
-  g: { fontFamily: fonts.extrabold, fontSize: 19, color: '#4285F4' },
+
+// Google "G" logo (4-color, viewBox 0 0 48 48).
+function GoogleLogo({ size = 20 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <Path fill="#4285F4" d="M45.12 24.5c0-1.56-.14-3.06-.4-4.5H24v8.51h11.84c-.51 2.75-2.06 5.08-4.39 6.64v5.52h7.11c4.16-3.83 6.56-9.47 6.56-16.17z" />
+      <Path fill="#34A853" d="M24 46c5.94 0 10.92-1.97 14.56-5.33l-7.11-5.52c-1.97 1.32-4.49 2.1-7.45 2.1-5.73 0-10.58-3.87-12.31-9.07H4.34v5.7C7.96 41.07 15.4 46 24 46z" />
+      <Path fill="#FBBC05" d="M11.69 28.18C11.25 26.86 11 25.45 11 24s.25-2.86.69-4.18v-5.7H4.34C2.85 17.09 2 20.45 2 24s.85 6.91 2.34 9.88l7.35-5.7z" />
+      <Path fill="#EA4335" d="M24 10.75c3.23 0 6.13 1.11 8.41 3.29l6.31-6.31C34.91 4.18 29.93 2 24 2 15.4 2 7.96 6.93 4.34 14.12l7.35 5.7c1.73-5.2 6.58-9.07 12.31-9.07z" />
+    </Svg>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: PAPER,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  dot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: LIME,
+    // Soft glow, per design.
+    shadowColor: LIME,
+    shadowOpacity: 0.55,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 4,
+  },
+  wordmark: { fontFamily: fonts.extrabold, fontSize: 15, letterSpacing: -0.3, color: INK },
+
+  body: { flex: 1, justifyContent: 'flex-end', paddingBottom: 8 },
+  overline: { fontFamily: fonts.mono, fontSize: 11, letterSpacing: 2, color: FAINT },
+  headline: {
+    fontFamily: fonts.extrabold,
+    fontSize: 48,
+    letterSpacing: -2,
+    lineHeight: 49,
+    color: INK,
+    marginTop: 14,
+  },
+  // Buttons.
+  actions: { paddingTop: 24, gap: 11 },
+  btn: {
+    height: 58,
+    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 22,
+    gap: 12,
+  },
+  appleBtn: { backgroundColor: INK },
+  googleBtn: { backgroundColor: PAPER, borderWidth: 1.5, borderColor: INK },
+  // Center the label across the whole button while the logo sits left (design trick).
+  btnLabel: { flex: 1, textAlign: 'center', marginLeft: -31, fontFamily: fonts.bold, fontSize: 16, letterSpacing: -0.2 },
+  pressed: { opacity: 0.85 },
+  dim: { opacity: 0.5 },
+
+  fineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 14 },
+  fine: { fontFamily: fonts.regular, fontSize: 12.5, color: FAINT },
 });
-
-const makeStyles = () =>
-  StyleSheet.create({
-    body: { flex: 1, justifyContent: 'center' },
-    disc: {
-      width: 104,
-      height: 104,
-      borderRadius: 30,
-      backgroundColor: colors.lime,
-      borderWidth: 2.5,
-      borderColor: colors.borderStrong,
-      alignItems: 'center',
-      justifyContent: 'center',
-      ...stickerShadow(colors.borderStrong, 6, 6),
-    },
-    headline: {
-      fontFamily: fonts.extrabold,
-      fontSize: 39,
-      lineHeight: 42,
-      letterSpacing: -1.4,
-      marginTop: spacing.xl,
-      color: colors.text,
-    },
-    sub: { marginTop: spacing.md, lineHeight: 24, maxWidth: 320 },
-
-    footer: { gap: spacing.md, paddingBottom: spacing.sm },
-    appleWrap: { alignSelf: 'stretch' },
-    appleBtn: { height: 56, alignSelf: 'stretch' },
-    appleBusy: {
-      backgroundColor: '#000000',
-      borderRadius: radius.pill,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    googleBtn: {
-      minHeight: 56,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.sm,
-      alignSelf: 'stretch',
-      backgroundColor: colors.surface,
-      borderRadius: radius.pill,
-      borderWidth: 2,
-      borderColor: colors.borderStrong,
-      ...stickerShadow(colors.borderStrong),
-    },
-    pressed: { opacity: 0.85 },
-    dim: { opacity: 0.5 },
-    fine: { marginTop: spacing.xs },
-  });
