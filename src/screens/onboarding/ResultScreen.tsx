@@ -28,7 +28,6 @@ let styles: ReturnType<typeof makeStyles>;
 export function ResultScreen({ route, navigation }: Props) {
   styles = useThemedStyles(makeStyles);
   const { audioUri } = route.params;
-  const setSignedIn = useAppStore((s) => s.setSignedIn);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
 
   const player = useAudioPlayer(audioUri ?? undefined);
@@ -61,7 +60,6 @@ export function ResultScreen({ route, navigation }: Props) {
   }, [audioUri]);
 
   const keepGoing = () => {
-    setSignedIn(true);
     navigation.navigate('Focus');
   };
   const retry = () => navigation.replace('FirstScenario');

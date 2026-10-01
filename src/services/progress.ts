@@ -8,6 +8,7 @@ import {
   type GamificationSnapshot,
   type LangProgressSnapshot,
 } from '../store/useAppStore';
+import { defaultAccent } from '../constants/languages';
 
 // Cloud backup of progress, keyed by the (anonymous) userId. One document per
 // user, document id = userId for O(1) upsert. Local persistence stays the
@@ -31,17 +32,20 @@ const EMPTY_GAMIFICATION: GamificationSnapshot = {
   totalReps: 0,
 };
 
-const emptyLangSnapshot = (): LangProgressSnapshot => ({
+const emptyLangSnapshot = (language: Language = 'en'): LangProgressSnapshot => ({
   scoreHistory: [],
   reflexHistory: [],
   bestReflexMs: null,
   bestFluencyScore: null,
   bestCombo: 0,
+  spokenMs: 0,
+  accent: defaultAccent(language),
+  level: null,
 });
 
 const emptyByLang = (): Record<Language, LangProgressSnapshot> => ({
-  en: emptyLangSnapshot(),
-  es: emptyLangSnapshot(),
+  en: emptyLangSnapshot('en'),
+  es: emptyLangSnapshot('es'),
 });
 
 const { progressDatabaseId: DB, progressCollectionId: COL } = appwriteConfig;
@@ -71,8 +75,11 @@ export async function loadProgress(userId: string): Promise<ProgressSnapshot | n
           bestReflexMs: doc.bestReflexMs ?? null,
           bestFluencyScore: gam.bestFluencyScore ?? null,
           bestCombo: gam.bestCombo ?? 0,
+          spokenMs: 0,
+          accent: defaultAccent('en'),
+          level: null,
         },
-        es: emptyLangSnapshot(),
+        es: emptyLangSnapshot('es'),
       };
     }
     return {
@@ -89,7 +96,7 @@ export async function loadProgress(userId: string): Promise<ProgressSnapshot | n
         cleanFillerStreak: gam.cleanFillerStreak ?? 0,
         totalReps: gam.totalReps ?? 0,
       },
-      byLang: { en: byLang.en ?? emptyLangSnapshot(), es: byLang.es ?? emptyLangSnapshot() },
+      byLang: { en: byLang.en ?? emptyLangSnapshot('en'), es: byLang.es ?? emptyLangSnapshot('es') },
     };
   } catch {
     return null; // 404 (no doc yet) or offline
@@ -139,6 +146,9 @@ function mergeGamification(a: GamificationSnapshot, b: GamificationSnapshot): Ga
 }
 
 function mergeLang(a: LangProgressSnapshot, b: LangProgressSnapshot): LangProgressSnapshot {
+  // Prefer the "longer" side as the primary for preferences (accent/level), so a
+  // device with real history wins over an empty one.
+  const primary = a.scoreHistory.length >= b.scoreHistory.length ? a : b;
   return {
     scoreHistory: a.scoreHistory.length >= b.scoreHistory.length ? a.scoreHistory : b.scoreHistory,
     reflexHistory:
@@ -146,6 +156,9 @@ function mergeLang(a: LangProgressSnapshot, b: LangProgressSnapshot): LangProgre
     bestReflexMs: minNullable(a.bestReflexMs, b.bestReflexMs),
     bestFluencyScore: maxNullable(a.bestFluencyScore, b.bestFluencyScore),
     bestCombo: Math.max(a.bestCombo, b.bestCombo),
+    spokenMs: Math.max(a.spokenMs ?? 0, b.spokenMs ?? 0),
+    accent: primary.accent ?? a.accent ?? b.accent,
+    level: primary.level ?? a.level ?? b.level ?? null,
   };
 }
 
@@ -218,6 +231,9 @@ export function localSnapshot(): ProgressSnapshot {
       bestReflexMs: lp.bestReflexMs,
       bestFluencyScore: lp.bestFluencyScore,
       bestCombo: lp.bestCombo,
+      spokenMs: lp.spokenMs,
+      accent: lp.accent,
+      level: lp.level,
     };
   });
   return {

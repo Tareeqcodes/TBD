@@ -53,8 +53,6 @@
       "expo-sharing",
       "expo-font",
       "expo-notifications",
-      "@livekit/react-native-expo-plugin",
-      "@config-plugins/react-native-webrtc",
       [
         "expo-splash-screen",
         {
@@ -65,7 +63,8 @@
         }
       ],
       "expo-web-browser",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      "expo-asset"
     ],
     "extra": {
       "appwriteEndpoint": "https://cloud.appwrite.io/v1",

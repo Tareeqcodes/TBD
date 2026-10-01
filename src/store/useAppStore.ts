@@ -11,6 +11,7 @@ import {
 } from '../lib/gamification';
 import { BADGE_RULES, type BadgeId } from '../lib/badges';
 import { coachTipFor } from '../lib/coaching';
+import { defaultAccent, type Level } from '../constants/languages';
 import {
   applyRepToPhrasings,
   phraseKey,
@@ -26,7 +27,6 @@ export type DrillMode = 'speed_round' | 'sentence_completion';
 // The language the user is practising (NOT the app's UI language — chrome stays
 // English). Threaded into every prompt/transcription/grading call.
 export type Language = 'en' | 'es';
-export type Track = 'fluent' | 'anxiety';
 export type Focus = 'work' | 'social' | 'hard';
 export type SessionLength = 'quick' | 'standard' | 'long' | 'deep' | 'marathon';
 // UI appearance: follow the OS ('system') or force a scheme.
@@ -45,16 +45,6 @@ export interface StreakState {
   current: number;
   longest: number;
   lastActiveDate: string | null; // ISO date (YYYY-MM-DD)
-}
-
-export interface Rep {
-  id: string;
-  mode: DrillMode;
-  promptText: string;
-  audioUri: string | null;
-  transcript: string | null;
-  feedback: unknown | null;
-  createdAt: string;
 }
 
 export type PersonalBest = 'reflex' | 'fluency' | 'combo';
@@ -78,9 +68,6 @@ export interface RepLogEntry {
   // Feature 1 — whether the Stuck Helper hint fired (user froze). Lets coaching
   // later detect users who consistently freeze. Optional on old persisted reps.
   usedHint?: boolean;
-  // True when this rep was part of the Morning Warm-up ritual (drives Home's
-  // today's-warm-up progress, counted from the log rather than a separate field).
-  ritual?: boolean;
 }
 
 export interface RepInput {
@@ -96,7 +83,8 @@ export interface RepInput {
   naturalness?: 'natural' | 'a_little_off' | 'unnatural' | null;
   naturalnessIssueCount?: number;
   usedHint?: boolean;
-  ritual?: boolean;
+  // Speaking duration of this rep (ms) — accrued into the language's spokenMs.
+  durationMs?: number;
 }
 
 // A rep whose AI scoring failed (usually offline / a flaky connection). Persisted
@@ -112,7 +100,6 @@ export interface PendingRep {
   reflexMs: number | null;
   durationMs: number;
   usedHint: boolean;
-  ritual: boolean;
   createdAt: string;
   attempts: number;
 }
@@ -157,8 +144,8 @@ export interface GamificationSnapshot {
   totalReps: number;
 }
 
-// Per-language skill progress. `repLog` and `dailyPrompts` are local-only
-// (not cloud-synced); the numeric histories/bests ARE backed up per language.
+// Per-language skill progress. `repLog` is local-only (not cloud-synced); the
+// numeric histories/bests ARE backed up per language.
 export interface LangProgress {
   scoreHistory: number[];
   reflexHistory: number[];
@@ -166,20 +153,26 @@ export interface LangProgress {
   bestFluencyScore: number | null;
   bestCombo: number;
   repLog: RepLogEntry[];
-  dailyPrompts: { date: string; prompts: string[] } | null;
+  // Cumulative speaking time in this language (sum of rep durations).
+  spokenMs: number;
+  // Per-language preferences: accent (BCP-47 voice tag) + self-set CEFR level.
+  accent: string;
+  level: Level | null;
 }
 
 // The cloud-synced subset of a language's progress (no local-only fields).
-export type LangProgressSnapshot = Omit<LangProgress, 'repLog' | 'dailyPrompts'>;
+export type LangProgressSnapshot = Omit<LangProgress, 'repLog'>;
 
-export const emptyLangProgress = (): LangProgress => ({
+export const emptyLangProgress = (language: Language = 'en'): LangProgress => ({
   scoreHistory: [],
   reflexHistory: [],
   bestReflexMs: null,
   bestFluencyScore: null,
   bestCombo: 0,
   repLog: [],
-  dailyPrompts: null,
+  spokenMs: 0,
+  accent: defaultAccent(language),
+  level: null,
 });
 
 // --- Store ---------------------------------------------------------------
@@ -188,9 +181,7 @@ interface AppState {
   // Identity — a real Apple/Google account (Appwrite). userId is null until the
   // user signs in; it is validated against a live Appwrite session at bootstrap.
   hasCompletedOnboarding: boolean;
-  track: Track | null;
   focus: Focus[];
-  isSignedIn: boolean;
   userId: string | null;
   // Signed-in profile (persisted so a returning user's name/avatar shows on the
   // Login screen before they re-authenticate).
@@ -234,6 +225,9 @@ interface AppState {
   // Local phrasing memory — a persisted tally of unnatural phrases (Phase 2),
   // shared across languages, capped at 100. No cloud sync.
   phrasings: PhrasingMemory[];
+  // Transient: set when a rep/drill changed phrasings, so Home resyncs from the
+  // server on next focus WITHOUT polling every focus. Not persisted.
+  phrasingsDirty: boolean;
   // Reps whose AI scoring failed (offline) — re-scored in the background.
   pendingReps: PendingRep[];
 
@@ -252,14 +246,16 @@ interface AppState {
   // Phrasing changes accumulated across the current session (for the summary).
   sessionPhrasingChanges: SessionPhrasingChange[];
 
-  demoRep: Rep | null;
-
   // --- actions ---
-  setTrack: (track: Track) => void;
   setFocus: (focus: Focus[]) => void;
   setActiveLanguage: (language: Language) => void;
   setLanguages: (languages: Language[]) => void;
-  setSignedIn: (value: boolean) => void;
+  /** Add a language course (Pro) without changing the active one. */
+  addLanguage: (language: Language) => void;
+  /** Set a language's accent (BCP-47 voice tag). */
+  setAccent: (language: Language, accent: string) => void;
+  /** Set a language's self-selected CEFR level. */
+  setLevel: (language: Language, level: Level) => void;
   setUserId: (id: string | null) => void;
   /** Record the signed-in account (id + profile + provider). */
   setAuthUser: (user: AuthUser) => void;
@@ -284,8 +280,6 @@ interface AppState {
   setDailyReminderTime: (time: string | null) => void;
   setThemePreference: (preference: ThemePreference) => void;
   setHandsFreeMode: (value: boolean) => void;
-  setDailyPrompts: (date: string, prompts: string[]) => void;
-  setDemoRep: (rep: Rep | null) => void;
 
   /** Reset per-session state at the start of a drill session. */
   startSession: () => void;
@@ -295,6 +289,8 @@ interface AppState {
   recordRepPhrasings: (issues: RepIssue[]) => RepPhrasingChange;
   /** Replace the local phrasing list from the server (source of truth). */
   hydratePhrasings: (list: PhrasingMemory[]) => void;
+  /** Clear the "phrasings changed" flag after a resync. */
+  clearPhrasingsDirty: () => void;
   /**
    * Credit a deliberate practice of a slippery phrase (the "Drill your slippery
    * phrases" session): bumps its fixedCount so it graduates toward "owned".
@@ -347,9 +343,7 @@ export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
       hasCompletedOnboarding: false,
-      track: null,
       focus: [],
-      isSignedIn: false,
       userId: null,
       userName: null,
       userEmail: null,
@@ -379,9 +373,10 @@ export const useAppStore = create<AppState>()(
       totalReps: 0,
       lastRecapSeenDays: 0,
 
-      byLang: { en: emptyLangProgress(), es: emptyLangProgress() },
+      byLang: { en: emptyLangProgress('en'), es: emptyLangProgress('es') },
       lastTipShownReps: 0,
       phrasings: [],
+      phrasingsDirty: false,
       pendingReps: [],
 
       combo: 0,
@@ -393,9 +388,6 @@ export const useAppStore = create<AppState>()(
       sessionCleanNatMilestone: null,
       sessionPhrasingChanges: [],
 
-      demoRep: null,
-
-      setTrack: (track) => set({ track }),
       setFocus: (focus) => set({ focus }),
       setActiveLanguage: (language) => set({ activeLanguage: language }),
       setLanguages: (languages) =>
@@ -406,7 +398,31 @@ export const useAppStore = create<AppState>()(
             ? s.activeLanguage
             : (languages[0] ?? 'en'),
         })),
-      setSignedIn: (value) => set({ isSignedIn: value }),
+      addLanguage: (language) =>
+        set((s) =>
+          s.languages.includes(language)
+            ? {}
+            : {
+                languages: [...s.languages, language],
+                byLang: s.byLang[language]
+                  ? s.byLang
+                  : { ...s.byLang, [language]: emptyLangProgress(language) },
+              }
+        ),
+      setAccent: (language, accent) =>
+        set((s) => ({
+          byLang: {
+            ...s.byLang,
+            [language]: { ...(s.byLang[language] ?? emptyLangProgress(language)), accent },
+          },
+        })),
+      setLevel: (language, level) =>
+        set((s) => ({
+          byLang: {
+            ...s.byLang,
+            [language]: { ...(s.byLang[language] ?? emptyLangProgress(language)), level },
+          },
+        })),
       setUserId: (id) => set({ userId: id }),
       setAuthUser: (user) =>
         set((s) => ({
@@ -416,17 +432,16 @@ export const useAppStore = create<AppState>()(
           userEmail: user.email ?? s.userEmail,
           // Bootstrap (account.get) doesn't know the provider — keep the stored one.
           authProvider: user.provider ?? s.authProvider,
-          isSignedIn: true,
         })),
       // Keep name/email/provider for the returning-user Login screen.
-      clearAuthUser: () => set({ userId: null, isSignedIn: false }),
+      clearAuthUser: () => set({ userId: null }),
       hydrateProgress: (p) =>
         set((s) => {
           // Merge cloud per-language numbers in, preserving local-only fields
-          // (repLog, dailyPrompts cache) that aren't backed up.
+          // (repLog) that aren't backed up.
           const byLang = { ...s.byLang } as Record<Language, LangProgress>;
           (Object.keys(p.byLang) as Language[]).forEach((lng) => {
-            const local = s.byLang[lng] ?? emptyLangProgress();
+            const local = s.byLang[lng] ?? emptyLangProgress(lng);
             byLang[lng] = { ...local, ...p.byLang[lng] };
           });
           return {
@@ -449,17 +464,6 @@ export const useAppStore = create<AppState>()(
       setDailyReminderTime: (time) => set({ dailyReminderTime: time }),
       setThemePreference: (preference) => set({ themePreference: preference }),
       setHandsFreeMode: (value) => set({ handsFreeModeEnabled: value }),
-      setDailyPrompts: (date, prompts) =>
-        set((s) => ({
-          byLang: {
-            ...s.byLang,
-            [s.activeLanguage]: {
-              ...(s.byLang[s.activeLanguage] ?? emptyLangProgress()),
-              dailyPrompts: { date, prompts },
-            },
-          },
-        })),
-      setDemoRep: (rep) => set({ demoRep: rep }),
 
       startSession: () =>
         set({
@@ -473,7 +477,8 @@ export const useAppStore = create<AppState>()(
           sessionXp: 0,
         }),
 
-      hydratePhrasings: (list) => set({ phrasings: list }),
+      hydratePhrasings: (list) => set({ phrasings: list, phrasingsDirty: false }),
+      clearPhrasingsDirty: () => set({ phrasingsDirty: false }),
 
       recordRepPhrasings: (issues) => {
         const now = new Date().toISOString();
@@ -484,7 +489,9 @@ export const useAppStore = create<AppState>()(
           ...change.seenAgain.map((x) => ({ said: x.said, kind: 'seen' as const, count: x.count })),
           ...change.fixed.map((x) => ({ said: x.said, kind: 'fixed' as const, count: 0 })),
         ];
-        set({ phrasings: next, sessionPhrasingChanges });
+        // Mark dirty so the next Home focus resyncs from the server (the rep also
+        // wrote this phrasing server-side) — without polling on every focus.
+        set({ phrasings: next, sessionPhrasingChanges, phrasingsDirty: true });
         return change;
       },
 
@@ -497,6 +504,7 @@ export const useAppStore = create<AppState>()(
               ? { ...p, fixedCount: p.fixedCount + 1, lastSeen: now }
               : p
           ),
+          phrasingsDirty: true,
         }));
       },
 
@@ -525,7 +533,7 @@ export const useAppStore = create<AppState>()(
 
       applyRetroRep: (input, language, issues) => {
         const s = get();
-        const lp = s.byLang[language] ?? emptyLangProgress();
+        const lp = s.byLang[language] ?? emptyLangProgress(language);
         const { score, reflexMs } = input;
         const newBestReflex =
           reflexMs != null && (lp.bestReflexMs == null || reflexMs < lp.bestReflexMs);
@@ -547,13 +555,13 @@ export const useAppStore = create<AppState>()(
           naturalness: input.naturalness ?? null,
           naturalnessIssueCount: input.naturalnessIssueCount ?? 0,
           usedHint: input.usedHint ?? false,
-          ritual: input.ritual ?? false,
         };
         const nextLang: LangProgress = {
           ...lp,
           repLog: [...lp.repLog, entry].slice(-50),
           bestReflexMs: newBestReflex ? reflexMs : lp.bestReflexMs,
           bestFluencyScore: newBestFluency ? score : lp.bestFluencyScore,
+          spokenMs: lp.spokenMs + (input.durationMs ?? 0),
           scoreHistory:
             score != null ? [...lp.scoreHistory, score].slice(-HISTORY_CAP) : lp.scoreHistory,
           reflexHistory:
@@ -577,7 +585,7 @@ export const useAppStore = create<AppState>()(
       completeRep: (input) => {
         const { score, reflexMs, fillerCount } = input;
         const s = get();
-        const lp = s.byLang[s.activeLanguage] ?? emptyLangProgress();
+        const lp = s.byLang[s.activeLanguage] ?? emptyLangProgress(s.activeLanguage);
         const avgScore = mean(lp.scoreHistory);
         const avgReflex = mean(lp.reflexHistory);
 
@@ -642,7 +650,6 @@ export const useAppStore = create<AppState>()(
           naturalness: input.naturalness ?? null,
           naturalnessIssueCount: input.naturalnessIssueCount ?? 0,
           usedHint: input.usedHint ?? false,
-          ritual: input.ritual ?? false,
         };
 
         // Per-language slice for the active language.
@@ -652,6 +659,7 @@ export const useAppStore = create<AppState>()(
           bestReflexMs: newBestReflex ? reflexMs : lp.bestReflexMs,
           bestFluencyScore: newBestFluency ? score : lp.bestFluencyScore,
           bestCombo: Math.max(lp.bestCombo, combo),
+          spokenMs: lp.spokenMs + (input.durationMs ?? 0),
           scoreHistory:
             score != null ? [...lp.scoreHistory, score].slice(-HISTORY_CAP) : lp.scoreHistory,
           reflexHistory:
@@ -773,7 +781,7 @@ export const useAppStore = create<AppState>()(
         const s = get();
         // Rare by design — at least 5 reps between tips.
         if (s.totalReps - s.lastTipShownReps < 5) return null;
-        const tip = coachTipFor((s.byLang[s.activeLanguage] ?? emptyLangProgress()).repLog);
+        const tip = coachTipFor((s.byLang[s.activeLanguage] ?? emptyLangProgress(s.activeLanguage)).repLog);
         if (!tip) return null;
         set({ lastTipShownReps: s.totalReps });
         return tip;
@@ -784,9 +792,7 @@ export const useAppStore = create<AppState>()(
       deleteAllData: () =>
         set({
           hasCompletedOnboarding: false,
-          track: null,
           focus: [],
-          isSignedIn: false,
           userId: null,
           userName: null,
           userEmail: null,
@@ -810,9 +816,10 @@ export const useAppStore = create<AppState>()(
           cleanNaturalnessStreak: 0,
           totalReps: 0,
           lastRecapSeenDays: 0,
-          byLang: { en: emptyLangProgress(), es: emptyLangProgress() },
+          byLang: { en: emptyLangProgress('en'), es: emptyLangProgress('es') },
           lastTipShownReps: 0,
           phrasings: [],
+          phrasingsDirty: false,
           combo: 0,
           sessionXp: 0,
           sessionScores: [],
@@ -821,16 +828,15 @@ export const useAppStore = create<AppState>()(
           sessionIssues: 0,
           sessionCleanNatMilestone: null,
           sessionPhrasingChanges: [],
-          demoRep: null,
         }),
     }),
     {
       name: 'tbd-app-store',
-      version: 1,
+      version: 3,
       storage: createJSONStorage(() => AsyncStorage),
-      // v0 → v1: per-language progress. Fold the old flat fields into byLang.en
-      // so existing users keep all their progress.
       migrate: (persisted: any, fromVersion) => {
+        // v0 → v1: per-language progress. Fold the old flat fields into byLang.en
+        // so existing users keep all their progress.
         if (persisted && fromVersion < 1) {
           persisted.byLang = {
             en: {
@@ -840,9 +846,8 @@ export const useAppStore = create<AppState>()(
               bestFluencyScore: persisted.bestFluencyScore ?? null,
               bestCombo: persisted.bestCombo ?? 0,
               repLog: persisted.repLog ?? [],
-              dailyPrompts: persisted.dailyPrompts ?? null,
             },
-            es: emptyLangProgress(),
+            es: emptyLangProgress('es'),
           };
           persisted.activeLanguage = persisted.activeLanguage ?? 'en';
           persisted.languages = persisted.languages ?? ['en'];
@@ -852,16 +857,44 @@ export const useAppStore = create<AppState>()(
           delete persisted.bestFluencyScore;
           delete persisted.bestCombo;
           delete persisted.repLog;
-          delete persisted.dailyPrompts;
+        }
+        // v1 → v2: drop keys removed in the cleanup (track/isSignedIn/demoRep and
+        // the per-language dailyPrompts cache). Languages are now single-active.
+        if (persisted && fromVersion < 2) {
+          delete persisted.track;
+          delete persisted.isSignedIn;
+          delete persisted.demoRep;
+          if (Array.isArray(persisted.languages) && persisted.languages.length > 1) {
+            const active = persisted.activeLanguage ?? persisted.languages[0] ?? 'en';
+            persisted.languages = [active];
+          }
+          const byLang = persisted.byLang;
+          if (byLang && typeof byLang === 'object') {
+            for (const k of Object.keys(byLang)) {
+              if (byLang[k] && typeof byLang[k] === 'object') delete byLang[k].dailyPrompts;
+            }
+          }
+        }
+        // v2 → v3: multi-language relaunch — add per-language spokenMs/accent/level.
+        if (persisted && fromVersion < 3) {
+          const byLang = persisted.byLang;
+          if (byLang && typeof byLang === 'object') {
+            for (const k of Object.keys(byLang)) {
+              const lp = byLang[k];
+              if (lp && typeof lp === 'object') {
+                if (typeof lp.spokenMs !== 'number') lp.spokenMs = 0;
+                if (typeof lp.accent !== 'string') lp.accent = defaultAccent(k === 'es' ? 'es' : 'en');
+                if (lp.level === undefined) lp.level = null;
+              }
+            }
+          }
         }
         return persisted;
       },
       // Persist progress/settings/onboarding — not the transient session buffer.
       partialize: (s) => ({
         hasCompletedOnboarding: s.hasCompletedOnboarding,
-        track: s.track,
         focus: s.focus,
-        isSignedIn: s.isSignedIn,
         userId: s.userId,
         userName: s.userName,
         userEmail: s.userEmail,

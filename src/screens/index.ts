@@ -15,6 +15,11 @@ export { PracticeLibraryScreen } from './main/PracticeLibraryScreen';
 export { ProgressScreen } from './main/ProgressScreen';
 export { SettingsScreen } from './main/SettingsScreen';
 
+// Languages (Settings → Languages flow: 13c / 13d / 13e)
+export { LanguageDetailScreen } from './main/LanguageDetailScreen';
+export { AddLanguageScreen } from './AddLanguageScreen';
+export { SwitchingHandoffScreen } from './SwitchingHandoffScreen';
+
 // Drill flow
 export { DrillSessionScreen } from './drill/DrillSessionScreen';
 export { FeedbackScreen } from './drill/FeedbackScreen';

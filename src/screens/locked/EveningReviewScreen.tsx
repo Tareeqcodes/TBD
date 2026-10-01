@@ -205,7 +205,6 @@ export function EveningReviewScreen({ navigation }: Props) {
         reflexMs: null,
         durationMs,
         usedHint: false,
-        ritual: false,
       });
       return;
     }
@@ -223,7 +222,7 @@ export function EveningReviewScreen({ navigation }: Props) {
       naturalness: feedback?.naturalness_rating ?? null,
       naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
       usedHint: false,
-      ritual: false,
+      durationMs,
       mode: 'speed_round',
       category: 'unknown',
       promptText,

@@ -7,6 +7,13 @@ import { entitled } from '../config/features';
 import { speechTag } from '../constants/languages';
 import { getActiveLanguage, useAppStore, type Language } from '../store/useAppStore';
 
+// The BCP-47 voice tag for a language, honoring the user's chosen accent
+// (e.g. en-GB) and falling back to the language default. The accent id IS the tag.
+function voiceTagFor(language: Language): string {
+  const accent = useAppStore.getState().byLang[language]?.accent;
+  return accent || speechTag(language);
+}
+
 // Premium voice is a Pro perk (free users stay on device TTS — a real paywall
 // reason, and it aligns marginal voice cost with revenue).
 function premiumAvailable(): boolean {
@@ -55,14 +62,17 @@ async function resolvePremiumUri(
   if (!premiumAvailable() || !FileSystem.cacheDirectory) return null;
   await ensureDir();
 
-  const localPath = `${DIR}${cacheKey(text, language, voice)}.mp3`;
+  // Accent is part of the cache key + request so each accent caches separately
+  // and the server can pick the matching voice.
+  const accent = voiceTagFor(language);
+  const localPath = `${DIR}${cacheKey(text, accent, voice)}.mp3`;
   const cached = await FileSystem.getInfoAsync(localPath);
   if (cached.exists) return localPath;
 
   // Miss → the server checks its own (cross-device) cache and generates on miss.
   const exec = await functions.createExecution(
     appwriteConfig.ttsFunctionId,
-    JSON.stringify({ text, language, voice }),
+    JSON.stringify({ text, language, voice, accent }),
     false
   );
   const parsed = JSON.parse(exec.responseBody || '{}') as TtsResponse;
@@ -165,7 +175,7 @@ export async function speak(text: string, opts: SpeakOptions = {}): Promise<void
   }
 
   Speech.speak(text, {
-    language: speechTag(language),
+    language: voiceTagFor(language),
     rate: 0.98,
     onDone: opts.onDone,
     onError: opts.onDone,

@@ -31,10 +31,14 @@ export function LoginScreen(_props: Props) {
   const returning = useAppStore((s) => s.userName != null);
 
   const [busy, setBusy] = useState<null | 'apple' | 'google'>(null);
+  // Login is mandatory, so a failed attempt must never be a silent dead-end —
+  // we surface a persistent, retryable message (the buttons themselves retry).
+  const [failed, setFailed] = useState(false);
 
   const runSignIn = async (provider: 'apple' | 'google', fn: () => Promise<any>) => {
     if (busy) return;
     setBusy(provider);
+    setFailed(false);
     try {
       const user = await fn();
       setAuthUser(user);
@@ -42,6 +46,7 @@ export function LoginScreen(_props: Props) {
       await initAfterAuth(user.id);
     } catch (e: any) {
       if (e?.message !== AUTH_CANCELLED) {
+        setFailed(true);
         showToast("Couldn't sign you in. Please try again.");
       }
     } finally {
@@ -103,10 +108,16 @@ export function LoginScreen(_props: Props) {
           )}
         </Pressable>
 
-        <View style={styles.fineRow}>
-          <Icon name="lock" size={13} color={FAINT} />
-          <AppText style={styles.fine}>Your voice never leaves this phone.</AppText>
-        </View>
+        {failed ? (
+          <AppText style={styles.errorLine}>
+            Couldn't reach the server. Check your connection and tap a button above to try again.
+          </AppText>
+        ) : (
+          <View style={styles.fineRow}>
+            <Icon name="lock" size={13} color={FAINT} />
+            <AppText style={styles.fine}>Your voice never leaves this phone.</AppText>
+          </View>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -187,4 +198,12 @@ const styles = StyleSheet.create({
 
   fineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 14 },
   fine: { fontFamily: fonts.regular, fontSize: 12.5, color: FAINT },
+  errorLine: {
+    fontFamily: fonts.medium,
+    fontSize: 12.5,
+    lineHeight: 17,
+    color: '#C2432A',
+    textAlign: 'center',
+    marginTop: 2,
+  },
 });

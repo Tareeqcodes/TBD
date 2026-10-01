@@ -57,6 +57,7 @@ export async function analyzeRep({
         userId,
         subscribed,
         language: getActiveLanguage(),
+        accent: useAppStore.getState().byLang[getActiveLanguage()]?.accent,
         history: buildGradingHistory(),
       }),
       false // sync — we want the result back in this call

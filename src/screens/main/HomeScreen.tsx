@@ -15,7 +15,6 @@ import { refreshPhrasings } from '../../services/appBootstrap';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
 import { PROMPTS_PER_SESSION, type PromptCategory } from '../../constants/prompts';
-import { LANGUAGE_META } from '../../constants/languages';
 import { useAppStore, type DrillMode, type SessionLength } from '../../store/useAppStore';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 
@@ -29,12 +28,6 @@ type Props = CompositeScreenProps<
 const PRIMARY_MODE: DrillMode = 'speed_round';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-
-function flameForStreak(days: number): string {
-  if (days >= 30) return '🔥🔥🔥';
-  if (days >= 7) return '🔥🔥';
-  return '🔥';
-}
 
 // 3 & 5 are free, direct-tap pills. "Custom" opens the "Go longer today" sheet
 // with the longer, Pro-gated options (long/deep/marathon) — tapping a locked
@@ -62,8 +55,6 @@ export function HomeScreen({ navigation }: Props) {
   const dueCount = useMemo(() => duePhrasings(phrasings, 99).length, [phrasings]);
 
   const activeLanguage = useAppStore((s) => s.activeLanguage);
-  const languages = useAppStore((s) => s.languages);
-  const setActiveLanguage = useAppStore((s) => s.setActiveLanguage);
   const rawLength = useAppStore((s) => s.preferredDrillLength);
   const setPreferredDrillLength = useAppStore((s) => s.setPreferredDrillLength);
   const isSubscribed = useAppStore((s) => s.isSubscribed);
@@ -139,7 +130,9 @@ export function HomeScreen({ navigation }: Props) {
   // Warm the primary drill's cues for the current length and surface the first
   // one on the card. Re-runs when the length changes.
   const warm = useCallback(() => {
-    const key = `${PRIMARY_MODE}-${length}`;
+    // Key includes the active language so switching course is a cache miss and
+    // the cue card refreshes to the new language immediately (not on next focus).
+    const key = `${PRIMARY_MODE}-${length}-${activeLanguage}`;
     latestKeyRef.current = key;
     if (warmedRef.current[key]) {
       setCue(warmedRef.current[key][0] ?? null);
@@ -148,11 +141,11 @@ export function HomeScreen({ navigation }: Props) {
     fetchSessionPrompts(PRIMARY_MODE, PROMPTS_PER_SESSION[length])
       .then((cues) => {
         warmedRef.current[key] = cues;
-        // Drop a stale response if the user has since switched length again.
+        // Drop a stale response if the user has since switched length/language.
         if (latestKeyRef.current === key) setCue(cues[0] ?? null);
       })
       .catch(() => {});
-  }, [length]);
+  }, [length, activeLanguage]);
 
   useEffect(() => {
     warm();
@@ -164,7 +157,7 @@ export function HomeScreen({ navigation }: Props) {
     if (loading || startingRef.current) return;
     startingRef.current = true;
     logEvent('home_card_tapped', { card: PRIMARY_MODE });
-    const key = `${PRIMARY_MODE}-${length}`;
+    const key = `${PRIMARY_MODE}-${length}-${activeLanguage}`;
     let cues = warmedRef.current[key];
     if (!cues) {
       setLoading(true);
@@ -179,6 +172,26 @@ export function HomeScreen({ navigation }: Props) {
       customPrompts: cues,
     });
     warm(); // refill for next time
+  };
+
+  // "Work on your weak category" — fetch FRESH, personalized AI cues biased to
+  // that category (#8) instead of the small hardcoded seed pool. coachCategory
+  // still rides along so the drill/feedback label as that category.
+  const startWeakCategory = async (category: PromptCategory) => {
+    if (loading || startingRef.current) return;
+    startingRef.current = true;
+    logEvent('home_card_tapped', { card: 'weak_category' });
+    setLoading(true);
+    const cues = await fetchSessionPrompts(PRIMARY_MODE, PROMPTS_PER_SESSION[length], category);
+    setLoading(false);
+    warmCueAudio(cues);
+    navigation.navigate('DrillSession', {
+      mode: PRIMARY_MODE,
+      sessionLength: length,
+      coachCategory: category,
+      customPrompts: cues,
+      sessionSeed: Math.floor(Math.random() * 1e9),
+    });
   };
 
   const today = new Date().toISOString().slice(0, 10);
@@ -217,14 +230,7 @@ export function HomeScreen({ navigation }: Props) {
       badge={weak.label.slice(0, 2).toUpperCase()}
       title={`Work on ${weak.label.toLowerCase()}`}
       subtitle={`${weak.label} cues have been your trickiest lately.`}
-      onPress={() =>
-        navigation.navigate('DrillSession', {
-          mode: 'speed_round',
-          sessionLength: length,
-          coachCategory: weak.category as PromptCategory,
-          sessionSeed: Math.floor(Math.random() * 1e9),
-        })
-      }
+      onPress={() => startWeakCategory(weak.category as PromptCategory)}
     />
   ) : phrasingLine ? (
     <NudgeCard title={phrasingLine} subtitle="We'll work it into today's cues." />
@@ -242,37 +248,17 @@ export function HomeScreen({ navigation }: Props) {
             Reflex
           </AppText>
         </View>
-        <View style={styles.streakPill}>
-          <AppText variant="label">{flameForStreak(streak.current)}</AppText>
-          <AppText variant="heading" color={colors.onLime} mono>
-            {streak.current}
-          </AppText>
-        </View>
+        {/* Course indicator (12c) — replaces the streak pill; opens Language detail. */}
+        <Pressable
+          onPress={() => navigation.navigate('LanguageDetail')}
+          accessibilityRole="button"
+          accessibilityLabel={`Course: ${activeLanguage.toUpperCase()}. Manage languages`}
+          style={({ pressed }) => [styles.courseChip, pressed && styles.coursePressed]}
+        >
+          <AppText style={styles.courseChipText}>{activeLanguage.toUpperCase()}</AppText>
+        </Pressable>
       </View>
 
-      {/* Practice-language switcher — only when more than one is enabled. */}
-      {languages.length > 1 ? (
-        <View style={styles.langSwitch}>
-          {languages.map((lng) => {
-            const active = lng === activeLanguage;
-            const meta = LANGUAGE_META[lng];
-            return (
-              <Pressable
-                key={lng}
-                onPress={() => setActiveLanguage(lng)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Practise ${meta.label}`}
-                style={[styles.langItem, active && styles.langItemActive]}
-              >
-                <AppText variant="label" color={active ? colors.onLime : colors.textMuted}>
-                  {meta.flag} {meta.short}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
 
       {/* Hero */}
       <AppText variant="largeTitle" style={styles.hero}>
@@ -388,7 +374,7 @@ export function HomeScreen({ navigation }: Props) {
               Go longer today
             </AppText>
             <AppText variant="caption" color={colors.textMuted} style={styles.sheetSub}>
-              Fresh cues, more reps. About 40 seconds each.
+              Sets over 5 reps unlock with Pro.
             </AppText>
             <View style={styles.sheetOptions}>
               {CUSTOM_OPTIONS.map((opt) => {
@@ -411,12 +397,14 @@ export function HomeScreen({ navigation }: Props) {
                       {opt.label}
                     </AppText>
                     {locked ? (
-                      <Icon name="lock" size={14} color={active ? colors.onLime : colors.textFaint} />
-                    ) : (
-                      <AppText variant="caption" mono color={active ? colors.onLime : colors.textMuted}>
-                        {mins} MIN
-                      </AppText>
-                    )}
+                      <View style={styles.proBadge}>
+                        <Icon name="lock" size={9} color={colors.lime} />
+                        <AppText style={styles.proText}>PRO</AppText>
+                      </View>
+                    ) : null}
+                    <AppText variant="caption" mono color={active ? colors.onLime : colors.textMuted}>
+                      {mins} MIN
+                    </AppText>
                   </Pressable>
                 );
               })}
@@ -490,35 +478,15 @@ const makeStyles = () =>
       justifyContent: 'center',
     },
     wordmark: { fontFamily: fonts.extrabold },
-    streakPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-      backgroundColor: colors.coral,
-      borderWidth: 2,
-      borderColor: INK,
-      borderRadius: radius.pill,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 5,
-      ...stickerShadow(INK, 3, 3),
-    },
-    langSwitch: {
-      flexDirection: 'row',
-      alignSelf: 'flex-start',
+    // Course indicator chip (12c) — the active language code, top-right.
+    courseChip: {
       backgroundColor: colors.surfaceAlt,
       borderRadius: radius.pill,
-      borderWidth: 2,
-      borderColor: colors.borderStrong,
-      padding: 3,
-      gap: 3,
-      marginBottom: spacing.md,
-    },
-    langItem: {
-      paddingHorizontal: spacing.md,
+      paddingHorizontal: spacing.md - 2,
       paddingVertical: 6,
-      borderRadius: radius.pill,
     },
-    langItemActive: { backgroundColor: colors.lime },
+    courseChipText: { fontFamily: fonts.mono, fontSize: 10.5, letterSpacing: 1.4, color: colors.text },
+    coursePressed: { opacity: 0.6 },
     hero: { marginTop: spacing.sm },
     heroSub: { marginTop: spacing.xs },
     cueCard: {
@@ -622,6 +590,18 @@ const makeStyles = () =>
     },
     sheetRowNum: { fontFamily: fonts.extrabold, fontSize: 20, letterSpacing: -0.6, width: 26 },
     sheetRowLabel: { flex: 1 },
+    // PRO pill — fixed ink + lime so it reads on both the surface and lime rows
+    // in either theme (design 1a).
+    proBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: INK,
+      borderRadius: radius.pill,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+    },
+    proText: { fontFamily: fonts.mono, fontSize: 10.5, letterSpacing: 1.4, color: colors.lime },
 
     riskBanner: {
       backgroundColor: colors.coral,

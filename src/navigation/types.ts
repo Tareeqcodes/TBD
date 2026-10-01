@@ -1,5 +1,5 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
-import type { DrillMode, SessionLength } from '../store/useAppStore';
+import type { DrillMode, SessionLength, Language } from '../store/useAppStore';
 import type { PromptCategory } from '../constants/prompts';
 
 // Redesigned first-run: Welcome → Language → Enable mic → First scenario →
@@ -37,13 +37,11 @@ export type RootStackParamList = {
   DrillSession: {
     mode: DrillMode;
     sessionLength: SessionLength;
-    // true when launched from the Morning Warm-up ritual card
-    ritual?: boolean;
     // which prompt in the session we're on (0-based)
     promptIndex?: number;
     // adaptive coaching: lock this session to a weak category (Phase 3.2)
     coachCategory?: PromptCategory;
-    // explicit prompt list (Live Conversation Prep rehearse / Evening Review)
+    // explicit prompt list (Evening Review / phrase drills)
     customPrompts?: string[];
     // per-session shuffle seed so prompts vary between sessions but stay stable
     // across a session's reps. Generated at launch; threaded rep-to-rep.
@@ -70,9 +68,7 @@ export type RootStackParamList = {
     durationMs: number;
     // adaptive coaching category in play, if any
     coachCategory?: PromptCategory;
-    // true when this is a Morning Warm-up (uses the day's generated prompts)
-    ritual?: boolean;
-    // explicit prompt list (rehearse / evening review) — propagated to next prompt
+    // explicit prompt list (evening review) — propagated to next prompt
     customPrompts?: string[];
     // per-session shuffle seed — threaded back to the next rep's DrillSession.
     sessionSeed?: number;
@@ -104,6 +100,11 @@ export type RootStackParamList = {
   // Brief (pick how hard) → live turn-based rehearsal → done. The Practice
   // library's "What are you rehearsing?" input lands here directly.
   LiveRehearsal: { scenario: string };
+
+  // Multi-language (Settings → Languages): 13c detail, 13d add-paywall, 13e handoff.
+  LanguageDetail: undefined;
+  AddLanguage: undefined;
+  SwitchingHandoff: { to: Language };
 
   Recap: undefined;
   BeforeAfter: undefined;

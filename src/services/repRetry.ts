@@ -56,7 +56,7 @@ export async function flushPendingReps(): Promise<void> {
             naturalness: feedback?.naturalness_rating ?? null,
             naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
             usedHint: p.usedHint,
-            ritual: p.ritual,
+            durationMs: p.durationMs,
             mode: p.mode,
             category: p.category,
             promptText: p.promptText,

@@ -13,7 +13,8 @@ export type PaidFeature =
   | 'before_after'
   | 'premium_voice'
   | 'live_rehearsal'
-  | 'long_sessions'; // 7- and 10-cue drills (free is capped at 5)
+  | 'long_sessions' // 7- and 10-cue drills (free is capped at 5)
+  | 'extra_languages'; // free = 1 course (onboarding pick); more courses need Pro
 
 
 const FREE_FEATURES: Partial<Record<PaidFeature, true>> = {

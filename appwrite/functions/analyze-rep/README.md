@@ -35,23 +35,6 @@ OpenAI` — check the function's logs if you want to know whether this is
 firing (a silent fallback could otherwise hide a Claude billing problem for
 weeks).
 
-### Live rehearsal (LiveKit) — for the `mint_live_token` action
-The live-token minter is folded into this function (to stay within the free-tier
-2-function limit). To enable live voice rehearsal, also set:
-
-| Var | Purpose |
-|---|---|
-| `LIVEKIT_URL` | `wss://<project>.livekit.cloud` |
-| `LIVEKIT_API_KEY` | LiveKit API key |
-| `LIVEKIT_API_SECRET` | LiveKit API secret (stays server-side) |
-| `LIVE_TOKEN_TTL` | *(optional)* token lifetime, default `10m` |
-
-Values are in the repo-root `.env`. Then flip the app on: set
-`"liveRehearsalEnabled": "true"` in `app.json → expo.extra` (drives
-`isLiveConfigured`). Until it's `"true"`, the app uses the mock live session.
-Without the LiveKit vars, `mint_live_token` returns `not_configured` and the app
-falls back gracefully.
-
 `APPWRITE_FUNCTION_API_ENDPOINT` and `APPWRITE_FUNCTION_PROJECT_ID` are injected
 by Appwrite. Enable a **dynamic API key** on the function (Settings → "API key")
 with `files.read` scope so it can download from Storage — it arrives on the

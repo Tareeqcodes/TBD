@@ -8,7 +8,6 @@ import {
   getPrompt,
   getPromptCategory,
   getCategoryPrompt,
-  seededPick,
   CATEGORY_LABELS,
   MAX_RECORDING_SECONDS,
   PROMPTS_PER_SESSION,
@@ -46,14 +45,12 @@ export function DrillSessionScreen({ route, navigation }: Props) {
     sessionLength,
     promptIndex = 0,
     coachCategory,
-    ritual,
     customPrompts,
     sessionSeed = 0,
     echoTarget,
   } = route.params;
   const isEcho = typeof echoTarget === 'string' && echoTarget.length > 0;
   const countdownSeconds = useAppStore((s) => s.countdownSeconds);
-  const dailyPrompts = useAppStore((s) => s.byLang[s.activeLanguage].dailyPrompts);
   const ttsEnabled = useAppStore((s) => s.ttsEnabled);
   const handsFreeModeEnabled = useAppStore((s) => s.handsFreeModeEnabled);
   const activeLanguage = useAppStore((s) => s.activeLanguage);
@@ -64,11 +61,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   );
 
   // Prompt source priority: echo target > explicit custom list > coaching
-  // category > today's generated morning prompts (ritual) > seed pool.
-  const ritualPrompts =
-    ritual && dailyPrompts && dailyPrompts.date === new Date().toISOString().slice(0, 10)
-      ? dailyPrompts.prompts
-      : null;
+  // category > seed pool.
   const customList = customPrompts && customPrompts.length > 0 ? customPrompts : null;
 
   const total = customList ? customList.length : PROMPTS_PER_SESSION[sessionLength];
@@ -78,16 +71,14 @@ export function DrillSessionScreen({ route, navigation }: Props) {
       ? customList[promptIndex % customList.length]
       : coachCategory
         ? getCategoryPrompt(activeLanguage, mode, coachCategory, promptIndex, sessionSeed)
-        : ritualPrompts
-          ? seededPick(ritualPrompts, promptIndex, sessionSeed)
-          : getPrompt(activeLanguage, mode, promptIndex, sessionSeed);
-  const promptCategory: string = customList
-    ? 'unknown'
-    : coachCategory
-      ? coachCategory
-      : ritualPrompts
-        ? 'unknown'
-        : getPromptCategory(activeLanguage, mode, promptIndex, sessionSeed);
+        : getPrompt(activeLanguage, mode, promptIndex, sessionSeed);
+  // coachCategory wins the label even with a custom list, so a weak-category
+  // session that uses fresh AI cues (#8) still reads/labels as that category.
+  const promptCategory: string = coachCategory
+    ? coachCategory
+    : customList
+      ? 'unknown'
+      : getPromptCategory(activeLanguage, mode, promptIndex, sessionSeed);
   const maxRecordingSeconds = MAX_RECORDING_SECONDS[mode];
 
   // Reset the per-session score/reflex buffer at the start of a session (never
@@ -95,7 +86,7 @@ export function DrillSessionScreen({ route, navigation }: Props) {
   useEffect(() => {
     if (!isEcho && promptIndex === 0) {
       useAppStore.getState().startSession();
-      logEvent('session_started', { mode, sessionLength, ritual: !!ritual, total });
+      logEvent('session_started', { mode, sessionLength, total });
     }
   }, [promptIndex, isEcho]);
 
@@ -124,12 +115,11 @@ export function DrillSessionScreen({ route, navigation }: Props) {
         durationMs: meta.durationMs,
         usedHint: meta.usedHint,
         coachCategory,
-        ritual,
         customPrompts,
         sessionSeed,
       });
     },
-    [navigation, isEcho, echoTarget, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, ritual, customPrompts, sessionSeed]
+    [navigation, isEcho, echoTarget, mode, sessionLength, promptIndex, total, promptText, promptCategory, coachCategory, customPrompts, sessionSeed]
   );
 
   // Feature 2 — hands-free: read the prompt aloud, then start the countdown.

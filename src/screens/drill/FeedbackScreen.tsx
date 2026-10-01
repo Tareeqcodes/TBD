@@ -66,7 +66,6 @@ export function FeedbackScreen({ route, navigation }: Props) {
     durationMs,
     usedHint,
     coachCategory,
-    ritual,
     customPrompts,
     sessionSeed,
   } = route.params;
@@ -126,7 +125,6 @@ export function FeedbackScreen({ route, navigation }: Props) {
           reflexMs,
           durationMs,
           usedHint: usedHint ?? false,
-          ritual: ritual ?? false,
         });
       }
     });
@@ -149,7 +147,6 @@ export function FeedbackScreen({ route, navigation }: Props) {
       navigation.replace('DrillSession', {
         mode,
         coachCategory,
-        ritual,
         customPrompts,
         sessionLength,
         promptIndex: promptIndex + 1,
@@ -191,11 +188,9 @@ export function FeedbackScreen({ route, navigation }: Props) {
   const setLabel =
     coachCategory
       ? `${CATEGORY_LABELS[coachCategory as PromptCategory] ?? 'SET'} · REP ${promptIndex + 1} / ${totalPrompts}`.toUpperCase()
-      : ritual
-        ? `MORNING · REP ${promptIndex + 1} / ${totalPrompts}`
-        : CATEGORY_LABELS[promptCat]
-          ? `${CATEGORY_LABELS[promptCat]} · REP ${promptIndex + 1} / ${totalPrompts}`.toUpperCase()
-          : `REP ${promptIndex + 1} / ${totalPrompts}`;
+      : CATEGORY_LABELS[promptCat]
+        ? `${CATEGORY_LABELS[promptCat]} · REP ${promptIndex + 1} / ${totalPrompts}`.toUpperCase()
+        : `REP ${promptIndex + 1} / ${totalPrompts}`;
 
   return (
     <Screen>
@@ -226,7 +221,6 @@ export function FeedbackScreen({ route, navigation }: Props) {
           reflexMs={reflexMs}
           durationMs={durationMs}
           usedHint={usedHint}
-          ritual={ritual}
           prevBestReflex={prevBestReflex}
           isSubscribed={isSubscribed}
           onUpgrade={() => navigation.navigate('Paywall')}
@@ -261,7 +255,6 @@ function ResultBody({
   reflexMs,
   durationMs,
   usedHint,
-  ritual,
   prevBestReflex,
   isSubscribed,
   onUpgrade,
@@ -277,7 +270,6 @@ function ResultBody({
   reflexMs: number | null;
   durationMs: number;
   usedHint?: boolean;
-  ritual?: boolean;
   prevBestReflex: number | null;
   isSubscribed: boolean;
   onUpgrade: () => void;
@@ -337,7 +329,6 @@ function ResultBody({
       reflexMs={reflexMs}
       durationMs={durationMs}
       usedHint={usedHint}
-      ritual={ritual}
       prevBestReflex={prevBestReflex}
       isSubscribed={isSubscribed}
     />
@@ -357,7 +348,6 @@ function Scorecard({
   reflexMs,
   durationMs,
   usedHint,
-  ritual,
   prevBestReflex,
 }: {
   transcript: string;
@@ -372,7 +362,6 @@ function Scorecard({
   reflexMs: number | null;
   durationMs: number;
   usedHint?: boolean;
-  ritual?: boolean;
   prevBestReflex: number | null;
   isSubscribed: boolean;
 }) {
@@ -407,7 +396,7 @@ function Scorecard({
         naturalness: feedback?.naturalness_rating ?? null,
         naturalnessIssueCount: feedback?.naturalness_issues?.length ?? 0,
         usedHint: usedHint ?? false,
-        ritual: ritual ?? false,
+        durationMs,
         mode,
         category,
         promptText,

@@ -4,8 +4,8 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen, AppText, Icon, useToast } from '../../components';
 import { colors, fonts, radius, spacing, stickerShadow, useThemedStyles } from '../../theme';
-import { useAppStore, type Language, type ThemePreference } from '../../store/useAppStore';
-import { LANGUAGE_META, LANGUAGE_ORDER } from '../../constants/languages';
+import { useAppStore, type ThemePreference } from '../../store/useAppStore';
+import { LANGUAGE_META } from '../../constants/languages';
 import { PRIVACY_URL } from '../../constants/brand';
 import { syncDailyReminder } from '../../services/notifications';
 import { restore } from '../../services/purchases';
@@ -49,8 +49,9 @@ export function SettingsScreen() {
   const toggleTts = useAppStore((s) => s.toggleTts);
   const dailyReminderTime = useAppStore((s) => s.dailyReminderTime);
   const setDailyReminderTime = useAppStore((s) => s.setDailyReminderTime);
-  const languages = useAppStore((s) => s.languages);
-  const setLanguages = useAppStore((s) => s.setLanguages);
+  const activeLanguage = useAppStore((s) => s.activeLanguage);
+  const activeAccent = useAppStore((s) => s.byLang[s.activeLanguage].accent);
+  const activeMeta = LANGUAGE_META[activeLanguage];
   const themePreference = useAppStore((s) => s.themePreference);
   const setThemePreference = useAppStore((s) => s.setThemePreference);
   const handsFreeModeEnabled = useAppStore((s) => s.handsFreeModeEnabled);
@@ -88,14 +89,6 @@ export function SettingsScreen() {
   const cycleTheme = () => {
     const i = THEME_CYCLE.indexOf(themePreference);
     setThemePreference(THEME_CYCLE[(i + 1) % THEME_CYCLE.length]);
-  };
-
-  const toggleLanguage = (lng: Language) => {
-    const next = languages.includes(lng)
-      ? languages.filter((l) => l !== lng)
-      : [...languages, lng];
-    if (next.length === 0) return; // always keep at least one
-    setLanguages(LANGUAGE_ORDER.filter((l) => next.includes(l)));
   };
 
   const onRestore = async () => {
@@ -224,30 +217,28 @@ export function SettingsScreen() {
         </Pressable>
       ) : null}
 
-      {/* Languages */}
+      {/* Language — single active-course row → detail (13b) */}
       <AppText variant="overline" color={colors.textFaint} style={styles.sectionLabel}>
-        LANGUAGES
+        LANGUAGE
       </AppText>
-      {LANGUAGE_ORDER.map((lng, i) => {
-        const meta = LANGUAGE_META[lng];
-        const on = languages.includes(lng);
-        return (
-          <Pressable
-            key={lng}
-            onPress={() => toggleLanguage(lng)}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={`Practise ${meta.label}`}
-            style={[styles.langRow, i < LANGUAGE_ORDER.length - 1 && styles.rowDivider]}
-          >
-            <AppText style={styles.flag}>{meta.flag}</AppText>
-            <AppText variant="heading" style={styles.langName}>
-              {meta.label}
-            </AppText>
-            <PillToggle on={on} styles={styles} />
-          </Pressable>
-        );
-      })}
+      <Pressable
+        onPress={() => navigation.navigate('LanguageDetail')}
+        accessibilityRole="button"
+        accessibilityLabel={`${activeMeta.label}, active. Manage languages`}
+        style={({ pressed }) => [styles.langActiveRow, pressed && styles.pressed]}
+      >
+        <AppText style={styles.langCode}>{activeMeta.short}</AppText>
+        <View style={styles.flex1}>
+          <AppText variant="heading" style={styles.langName}>
+            {activeMeta.label}
+          </AppText>
+          <View style={styles.langActiveMetaRow}>
+            <View style={styles.langDot} />
+            <AppText style={styles.langActiveMeta}>ACTIVE · {activeAccent}</AppText>
+          </View>
+        </View>
+        <Icon name="chevron-right" size={17} color={colors.textFaint} />
+      </Pressable>
 
       {/* Appearance (kept, in 3b's row style) */}
       <AppText variant="overline" color={colors.textFaint} style={styles.sectionLabel}>
@@ -472,17 +463,16 @@ const makeStyles = () =>
 
     sectionLabel: { marginTop: spacing.xl, marginBottom: spacing.xs },
 
-    langRow: {
+    langActiveRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
       paddingVertical: spacing.sm + 3,
     },
-    rowDivider: {
-      borderBottomWidth: 2,
-      borderBottomColor: colors.border,
-    },
-    flag: { fontSize: 19 },
+    langCode: { fontFamily: fonts.extrabold, fontSize: 22, letterSpacing: -0.9, color: colors.text, width: 42 },
+    langActiveMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
+    langDot: { width: 5, height: 5, borderRadius: radius.pill, backgroundColor: colors.lime },
+    langActiveMeta: { fontFamily: fonts.mono, fontSize: 10.5, letterSpacing: 1.4, color: colors.textMuted },
     langName: { flex: 1, fontSize: 16 },
 
     settingRow: {

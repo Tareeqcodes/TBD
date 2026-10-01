@@ -39,7 +39,11 @@ export function EchoResultScreen({ route, navigation }: Props) {
   useEffect(() => {
     let active = true;
     (async () => {
-      if (!audioUri) return;
+      if (!audioUri) {
+        // Nothing to grade (recording failed) — still reveal the disc.
+        Animated.spring(pop, { toValue: 1, friction: 5, tension: 90, useNativeDriver: true }).start();
+        return;
+      }
       const res: GradePhraseResult = await gradePhrase({
         audioUri,
         target,

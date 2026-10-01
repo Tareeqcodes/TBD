@@ -1,13 +1,9 @@
 import type { Language } from '../store/useAppStore';
 
-// Single source of truth for the LIVE rehearsal partner (the real-time voice
-// call). Distinct from PRACTICE_SCENARIOS (which drives the cheat-sheet prep):
-// a persona describes how the AI partner *behaves and sounds* in a live call.
-//
-// `systemPrompt` is the contract the agent worker (Stage 2) hands to the LLM,
-// so the app and the server share one definition. The mock adapter (Stage 0)
-// only needs `name`, `role`, and `openingLine`; the rest is wired in later
-// stages when the real LiveKit/Cartesia pipeline lands.
+// Single source of truth for the LIVE rehearsal partner. A persona describes how
+// the AI partner *behaves and sounds* during a turn-based rehearsal (the
+// `converse` action in analyze-rep): `name`/`role`/`openingLine` drive the UI,
+// and `systemPrompt` shapes the partner's replies.
 export interface LivePersona {
   /** The scenario seed this persona plays (matches PRACTICE_SCENARIOS[].seed). */
   seed: string;

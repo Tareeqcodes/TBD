@@ -35,10 +35,17 @@ export async function initAfterAuth(userId: string): Promise<void> {
   if (phrasings.length > 0) useAppStore.getState().hydratePhrasings(phrasings);
 }
 
-/** Refresh the phrasing profile from the server (after reps / phrase drills). */
-export async function refreshPhrasings(): Promise<void> {
-  const { userId, hydratePhrasings } = useAppStore.getState();
+/**
+ * Refresh the phrasing profile from the server. Gated on the `phrasingsDirty`
+ * flag so a plain Home focus is a no-op unless a session actually changed the
+ * phrasings — no redundant reads on idle tab-switching. Pass `{ force: true }`
+ * for events that must resync regardless (e.g. a language switch).
+ */
+export async function refreshPhrasings(opts?: { force?: boolean }): Promise<void> {
+  const { userId, phrasingsDirty, hydratePhrasings, clearPhrasingsDirty } = useAppStore.getState();
   if (!userId) return;
+  if (!opts?.force && !phrasingsDirty) return;
   const phrasings = await fetchPhrasings(userId);
   if (phrasings.length > 0) hydratePhrasings(phrasings);
+  else clearPhrasingsDirty(); // nothing came back — don't keep retrying every focus
 }

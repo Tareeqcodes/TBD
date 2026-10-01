@@ -16,6 +16,9 @@ import {
   LiveRehearsalScreen,
   BeforeAfterScreen,
   PaywallScreen,
+  LanguageDetailScreen,
+  AddLanguageScreen,
+  SwitchingHandoffScreen,
 } from '../screens';
 import type { RootStackParamList } from './types';
 
@@ -106,6 +109,20 @@ export function RootNavigator() {
             name="Paywall"
             component={PaywallScreen}
             options={{ presentation: 'modal' }}
+          />
+
+          {/* Languages: detail (13c) owns its own back; add-paywall (13d) is a
+              modal; switching handoff (13e) is a no-gesture full-screen. */}
+          <Stack.Screen name="LanguageDetail" component={LanguageDetailScreen} />
+          <Stack.Screen
+            name="AddLanguage"
+            component={AddLanguageScreen}
+            options={{ presentation: 'modal' }}
+          />
+          <Stack.Screen
+            name="SwitchingHandoff"
+            component={SwitchingHandoffScreen}
+            options={{ gestureEnabled: false }}
           />
         </Stack.Group>
       )}

@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import Anthropic from '@anthropic-ai/sdk';
-import { AccessToken } from 'livekit-server-sdk';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { FEEDBACK_SCHEMA, systemPromptFor } from './feedbackSchema.js';
 
@@ -10,12 +9,6 @@ const LANGS = {
   es: { name: 'Spanish', whisper: 'es' },
 };
 const langOf = (code) => LANGS[code] || LANGS.en;
-
-// Safe LiveKit participant identity from a (possibly messy) userId.
-function sanitizeIdentity(userId) {
-  const clean = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
-  return clean || `guest_${crypto.randomBytes(6).toString('hex')}`;
-}
 
 // --- Sign in with Apple (native) -------------------------------------------
 // Apple's public keys, cached across warm invocations.
@@ -115,24 +108,11 @@ export default async ({ req, res, log, error }) => {
     try {
       const guard = await usageGuard({ req, action: 'suggest_prompts', subscribed: body.subscribed, log });
       if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
-      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language, log, body.focus, body.difficulty);
+      const prompts = await suggestPrompts(body.count || 6, body.style || 'morning', body.language, log, body.focus, body.difficulty, body.category);
       return res.json({ status: 'ok', prompts });
     } catch (e) {
       error(`Prompt suggestion failed: ${e.message}`);
       return res.json({ status: 'error', message: 'Could not generate prompts.' });
-    }
-  }
-
-  // --- Action: generate a Live Conversation Prep cheat sheet (no audio) ---
-  if (body.action === 'suggest_cheatsheet') {
-    try {
-      const guard = await usageGuard({ req, action: 'suggest_cheatsheet', subscribed: body.subscribed, log });
-      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
-      const sheet = await suggestCheatsheet(body.scenario || 'a casual conversation', body.language, log);
-      return res.json({ status: 'ok', ...sheet });
-    } catch (e) {
-      error(`Cheat sheet failed: ${e.message}`);
-      return res.json({ status: 'error', message: 'Could not build the cheat sheet.' });
     }
   }
 
@@ -187,39 +167,6 @@ export default async ({ req, res, log, error }) => {
     } catch (e) {
       error(`Debrief failed: ${e.message}`);
       return res.json({ status: 'error', message: 'Could not build the debrief.' });
-    }
-  }
-
-  // --- Action: mint a short-lived LiveKit token for a live rehearsal (no audio) ---
-  // Merged here (instead of its own function) to stay within the free-tier
-  // 2-function limit. The LiveKit API secret NEVER leaves the server; the client
-  // gets only a token scoped to one server-generated private room, plus the ws
-  // URL. scenario/language ride along as participant metadata so the agent
-  // worker knows which persona to play.
-  // Requires env: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET.
-  if (body.action === 'mint_live_token') {
-    try {
-      const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = process.env;
-      if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) {
-        return res.json({ status: 'error', message: 'not_configured' });
-      }
-      const guard = await usageGuard({ req, userId: body.userId, action: 'mint_live_token', subscribed: body.subscribed, log });
-      if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
-      const identity = sanitizeIdentity(body.userId);
-      const scenario = (body.scenario || '').toString().slice(0, 120);
-      const tokenLang = body.language === 'es' ? 'es' : 'en';
-      const room = `rehearsal_${crypto.randomUUID()}`;
-      const at = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
-        identity,
-        ttl: process.env.LIVE_TOKEN_TTL || '20m',
-        metadata: JSON.stringify({ scenario, language: tokenLang }),
-      });
-      at.addGrant({ room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true });
-      const token = await at.toJwt();
-      return res.json({ status: 'ok', token, url: LIVEKIT_URL, room, identity });
-    } catch (e) {
-      error(`Live token failed: ${e.message}`);
-      return res.json({ status: 'error', message: e.message || 'token_failed' });
     }
   }
 
@@ -309,7 +256,7 @@ export default async ({ req, res, log, error }) => {
   // --- 2. Claude feedback (degrade gracefully — playback + transcript still useful) ---
   let feedback = null;
   try {
-    feedback = await gradeRep({ transcript, mode, promptText, language, history: body.history, log });
+    feedback = await gradeRep({ transcript, mode, promptText, language, history: body.history, accent: body.accent, log });
   } catch (e) {
     error(`Claude failed: ${e.message}`);
   }
@@ -701,7 +648,21 @@ export function gradingMemory(history) {
   return `\n\nThis learner recurrently makes these naturalness errors:\n${list}\nWatch for these patterns specifically: if this response repeats one of them (or the same TYPE of error), include it in naturalness_issues — catching a recurring slip matters more than finding a new one. Never invent an issue that isn't actually there.`;
 }
 
-async function gradeRep({ transcript, mode, promptText, language, history, log }) {
+// Grade against the learner's chosen accent/dialect norm (e.g. en-GB vs en-US),
+// so "what a native would say" matches the variety they're targeting.
+const ACCENT_NORM = {
+  'en-US': 'American English',
+  'en-GB': 'British English',
+  'en-AU': 'Australian English',
+  'es-419': 'Latin American Spanish',
+  'es-ES': 'Castilian (Spain) Spanish',
+};
+export function accentDirective(accent) {
+  const norm = ACCENT_NORM[accent];
+  return norm ? `\n\nJudge naturalness against ${norm} norms (dialect-appropriate word choice).` : '';
+}
+
+async function gradeRep({ transcript, mode, promptText, language, history, accent, log }) {
 
   const userPrompt = [
     `Drill mode: ${mode === 'sentence_completion' ? 'Sentence Completion' : 'Speed Round'}`,
@@ -710,6 +671,7 @@ async function gradeRep({ transcript, mode, promptText, language, history, log }
     'Their spoken response (Whisper transcript):',
     `"""${transcript}"""`,
     gradingMemory(history),
+    accentDirective(accent),
   ].join('\n');
 
   // Naturalness/collocation judgment is subtler than the old classification —
@@ -769,18 +731,43 @@ export function focusDirective(focus, style, langName) {
   const phrases = Array.isArray(focus.phrases)
     ? focus.phrases.filter((p) => p && typeof p.natural === 'string' && p.natural.trim()).slice(0, 6)
     : [];
-  if (phrases.length === 0) return '';
-  const list = phrases
-    .map((p) => {
-      const type = p.issueType && p.issueType !== 'other' ? ` (${String(p.issueType).replace(/_/g, ' ')})` : '';
-      return `- "${p.natural.trim()}"${type}`;
-    })
-    .join('\n');
-  const forcing =
-    style === 'sentence_completion'
-      ? `Design some of the stems so that finishing them naturally pulls for these ${langName} phrasings/structures (set up the situation; let the learner supply the phrasing).`
-      : `Steer about half of the prompts toward everyday situations where a natural answer would use these ${langName} phrasings/structures — do NOT quote them, just make the learner reach for them. Keep the other half varied and fresh.`;
-  return `\n\nPERSONALIZE FOR THIS LEARNER. They are practising to make these correct phrasings automatic:\n${list}\n${forcing}\nNever say or hint that the prompts are personalized.`;
+  const themes = Array.isArray(focus.themes)
+    ? focus.themes.filter((t) => typeof t === 'string' && t.trim()).slice(0, 4)
+    : [];
+  if (phrases.length === 0 && themes.length === 0) return '';
+
+  let block = '';
+  // Phase 2 — steer cues toward the phrasings the learner keeps getting wrong.
+  if (phrases.length > 0) {
+    const list = phrases
+      .map((p) => {
+        const type = p.issueType && p.issueType !== 'other' ? ` (${String(p.issueType).replace(/_/g, ' ')})` : '';
+        return `- "${p.natural.trim()}"${type}`;
+      })
+      .join('\n');
+    const forcing =
+      style === 'sentence_completion'
+        ? `Design some of the stems so that finishing them naturally pulls for these ${langName} phrasings/structures (set up the situation; let the learner supply the phrasing).`
+        : `Steer about half of the prompts toward everyday situations where a natural answer would use these ${langName} phrasings/structures — do NOT quote them, just make the learner reach for them. Keep the other half varied and fresh.`;
+    block += `\n\nPERSONALIZE FOR THIS LEARNER. They are practising to make these correct phrasings automatic:\n${list}\n${forcing}`;
+  }
+  // #7 — lean the situations toward the life areas the learner chose in onboarding.
+  if (themes.length > 0) {
+    block += `\n\nLean the situations toward these areas the learner cares about: ${themes.join('; ')}. Keep it natural, not forced.`;
+  }
+  return `${block}\nNever say or hint that the prompts are personalized.`;
+}
+
+// #8 — bias cues toward the learner's weakest topic category (from adaptive
+// coaching). Empty for 'template'/unknown so nothing changes.
+const CATEGORY_CUE_RULES = {
+  opinion: 'Bias these prompts toward opinion questions where the learner must take and defend a position.',
+  personal: "Bias these prompts toward questions about the learner's own life, experiences, and stories.",
+  abstract: 'Bias these prompts toward open-ended, hypothetical, or abstract questions that require improvising.',
+};
+export function categoryDirective(category) {
+  const rule = CATEGORY_CUE_RULES[category];
+  return rule ? `\n\n${rule}` : '';
 }
 
 // Phase 5 — scale cue demand to the learner's tier. 'steady' is the long-standing
@@ -794,7 +781,7 @@ export function difficultyDirective(difficulty) {
   return rule ? `\n\n${rule}` : '';
 }
 
-async function suggestPrompts(count, style, language, log, focus, difficulty) {
+async function suggestPrompts(count, style, language, log, focus, difficulty, category) {
   const lang = langOf(language);
   const n = Math.min(Math.max(count, 3), 10);
   const template = (PROMPT_STYLES[style] ?? PROMPT_STYLES.morning)
@@ -804,12 +791,13 @@ async function suggestPrompts(count, style, language, log, focus, difficulty) {
   const langDirective = language === 'es' ? `\n\nWrite every prompt entirely in ${lang.name}.` : '';
   const focusBlock = focusDirective(focus, style, lang.name);
   const difficultyBlock = difficultyDirective(difficulty);
+  const categoryBlock = categoryDirective(category);
   // Cue generation is a light task — Haiku is much faster (snappier drill
   // start) and cheaper, with no quality loss for short speaking prompts.
   const parsed = await callStructured({
     model: 'claude-haiku-4-5-20251001',
     effort: 'low',
-    system: `${template}${langDirective}${focusBlock}${difficultyBlock}\n\nReturn only the JSON.`,
+    system: `${template}${langDirective}${focusBlock}${difficultyBlock}${categoryBlock}\n\nReturn only the JSON.`,
     messages: [{ role: 'user', content: `Give me ${n} ${style} prompts in ${lang.name}.` }],
     schema: PROMPTS_SCHEMA,
     schemaName: 'practice_prompts',
@@ -818,46 +806,6 @@ async function suggestPrompts(count, style, language, log, focus, difficulty) {
     log,
   });
   return Array.isArray(parsed.prompts) ? parsed.prompts.filter((p) => typeof p === 'string' && p.trim()) : [];
-}
-
-const CHEATSHEET_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    starters: { type: 'array', items: { type: 'string' } },
-    followups: { type: 'array', items: { type: 'string' } },
-    phrases: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['starters', 'followups', 'phrases'],
-};
-
-// Live Conversation Prep: a cheat sheet tailored to the user's scenario.
-async function suggestCheatsheet(scenario, language, log) {
-  const lang = langOf(language);
-  const langDirective =
-    language === 'es' ? `\n\nWrite every starter, follow-up, and phrase entirely in ${lang.name}.` : '';
-  const parsed = await callStructured({
-    model: 'claude-sonnet-5',
-    effort: 'low',
-    system: `You prep a fluent ${lang.name} speaker for a real upcoming conversation. Given their scenario, produce a short, natural cheat sheet.
-
-- starters: 5 natural things THEY can say to open or carry the conversation. Sound like a real person, not a textbook.
-- followups: 5 good follow-up questions to ask the other person to keep it flowing.
-- phrases: 3 handy natural phrases/expressions useful in this specific situation.
-
-Everything must sound like how a native ${lang.name} speaker would actually phrase it. Keep each item one short line.${langDirective} Return only the JSON.`,
-    messages: [{ role: 'user', content: `Scenario: ${scenario}` }],
-    schema: CHEATSHEET_SCHEMA,
-    schemaName: 'conversation_cheatsheet',
-    maxTokens: 900,
-    action: 'suggest_cheatsheet',
-    log,
-  });
-  return {
-    starters: Array.isArray(parsed.starters) ? parsed.starters : [],
-    followups: Array.isArray(parsed.followups) ? parsed.followups : [],
-    phrases: Array.isArray(parsed.phrases) ? parsed.phrases : [],
-  };
 }
 
 const RESPONSE_HINT_SCHEMA = {
@@ -1058,10 +1006,8 @@ const ACTION_COST = {
   rep: 0.02, // Whisper + Sonnet grade
   converse: 0.012, // Whisper + Sonnet (low) per turn
   debrief: 0.015, // Sonnet (medium)
-  suggest_cheatsheet: 0.012,
   suggest_prompts: 0.008,
   suggest_response_hint: 0.005, // Haiku, short output — can fire once per rep
-  mint_live_token: 0.001, // no AI cost — just anti-abuse accounting for room minting
   grade_phrase: 0.006, // Whisper only — verifies a spoken fix in phrase drills
 };
 
@@ -1075,16 +1021,16 @@ function perUserLimit(action, subscribed) {
   if (subscribed) {
     if (action === 'rep') return Number(process.env.FAIR_USE_REPS_PER_DAY ?? 25);
     if (action === 'converse') return Number(process.env.FAIR_USE_CONVERSE_PER_DAY ?? 20);
-    if (action === 'mint_live_token') return 40;
     if (action === 'suggest_response_hint') return 60;
     if (action === 'grade_phrase') return 120;
     return null;
   }
+  // Free tier: 5/day per action (rep = speed round + curveball; converse = live
+  // rehearsal turns; grade_phrase = phrase-drill checks; hints).
   if (action === 'rep') return Number(process.env.FREE_REPS_PER_DAY ?? 5);
-  if (action === 'converse') return 6;
-  if (action === 'mint_live_token') return 10;
-  if (action === 'suggest_response_hint') return 15;
-  if (action === 'grade_phrase') return 20;
+  if (action === 'converse') return 5;
+  if (action === 'suggest_response_hint') return 5;
+  if (action === 'grade_phrase') return 5;
   return null;
 }
 
