@@ -4,12 +4,10 @@ export const APP_TAGLINE = 'Sound natural in every conversation';
 
 // URL scheme for challenge deep links (matches app.json `expo.scheme`).
 export const APP_SCHEME = 'reflex';
-// Placeholder install / challenge landing page. Point this at the real landing
-// page (the future Lemon Squeezy / web work) so non-installed recipients can
-// see the challenge and install.
-export const INSTALL_URL = 'https://example.com/get-reflex';
 
-// Legal pages. ⚠️ REPLACE these with your hosted URLs before launch — Google Play
-// requires a reachable privacy policy for mic apps. Draft: docs/PRIVACY_POLICY.md.
+// Legal pages. The landing page links to both the privacy policy and terms;
+// the in-app "Privacy & terms" row opens it. Google Play's store listing points
+// at PRIVACY_URL directly. Draft: docs/PRIVACY_POLICY.md.
+export const LEGAL_URL = 'https://reflex-learn-privacy.vercel.app';
 export const PRIVACY_URL = 'https://reflex-learn-privacy.vercel.app/privacy.html';
 export const TERMS_URL = 'https://reflex-learn-privacy.vercel.app/terms.html';

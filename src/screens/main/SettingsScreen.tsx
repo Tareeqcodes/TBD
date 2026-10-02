@@ -5,8 +5,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen, AppText, Icon, useToast } from '../../components';
 import { colors, fonts, radius, spacing, stickerShadow, useThemedStyles } from '../../theme';
 import { useAppStore, type ThemePreference } from '../../store/useAppStore';
-import { LANGUAGE_META } from '../../constants/languages';
-import { PRIVACY_URL } from '../../constants/brand';
+import { LANGUAGE_META, accentLabel } from '../../constants/languages';
+import { LEGAL_URL } from '../../constants/brand';
 import { syncDailyReminder } from '../../services/notifications';
 import { restore } from '../../services/purchases';
 import { deleteCloudData } from '../../services/progress';
@@ -147,11 +147,11 @@ export function SettingsScreen() {
           <AppText style={styles.avatarText}>{initial}</AppText>
         </View>
         <View style={styles.flex1}>
-          <AppText variant="heading" style={styles.profileName}>
+          <AppText variant="heading" style={styles.profileName} numberOfLines={1}>
             {displayName}
           </AppText>
           {userEmail ? (
-            <AppText variant="caption" color={colors.textFaint} style={styles.profileEmail}>
+            <AppText variant="caption" color={colors.textFaint} style={styles.profileEmail} numberOfLines={1}>
               {userEmail}
             </AppText>
           ) : null}
@@ -206,7 +206,7 @@ export function SettingsScreen() {
 
       {/* Read cues aloud — only relevant with hands-free on */}
       {handsFreeModeEnabled ? (
-        <Pressable onPress={toggleTts} style={styles.readRow} accessibilityRole="switch" accessibilityState={{ checked: ttsEnabled }}>
+        <Pressable onPress={toggleTts} style={styles.readRow} accessibilityRole="switch" accessibilityLabel="Read cues aloud" accessibilityState={{ checked: ttsEnabled }}>
           <View style={styles.flex1}>
             <AppText variant="label">Read cues aloud</AppText>
             <AppText variant="caption" color={colors.textFaint} style={styles.readSub}>
@@ -234,7 +234,7 @@ export function SettingsScreen() {
           </AppText>
           <View style={styles.langActiveMetaRow}>
             <View style={styles.langDot} />
-            <AppText style={styles.langActiveMeta}>ACTIVE · {activeAccent}</AppText>
+            <AppText style={styles.langActiveMeta}>ACTIVE · {accentLabel(activeLanguage, activeAccent)}</AppText>
           </View>
         </View>
         <Icon name="chevron-right" size={17} color={colors.textFaint} />
@@ -258,6 +258,7 @@ export function SettingsScreen() {
       <Pressable
         onPress={toggleReminder}
         accessibilityRole="switch"
+        accessibilityLabel="Daily nudge"
         accessibilityState={{ checked: reminderOn }}
         style={styles.settingRow}
       >
@@ -288,7 +289,7 @@ export function SettingsScreen() {
         ACCOUNT
       </AppText>
       <AccountRow label="Restore purchases" onPress={onRestore} disabled={busy} styles={styles} />
-      <AccountRow label="Privacy & terms" onPress={() => Linking.openURL(PRIVACY_URL)} styles={styles} />
+      <AccountRow label="Privacy & terms" onPress={() => Linking.openURL(LEGAL_URL)} styles={styles} />
       <AccountRow label="Sign out" onPress={onSignOut} disabled={busy} styles={styles} />
 
       <Pressable onPress={onDeleteData} style={styles.deleteRow} accessibilityRole="button" accessibilityLabel="Delete my data">

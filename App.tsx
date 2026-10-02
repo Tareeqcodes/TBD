@@ -100,16 +100,31 @@ export default function App() {
     if (!hydrated) return;
     let cancelled = false;
     (async () => {
-      const user = await getCurrentUser();
-      if (cancelled) return;
-      if (!user) {
-        // No valid session — clear any stale persisted identity so the gate
-        // routes to Login instead of trusting an id with no server session.
-        useAppStore.getState().clearAuthUser();
-        return;
+      try {
+        const user = await getCurrentUser();
+        if (cancelled) return;
+        if (!user) {
+          // Definitively no session (401) — clear any stale persisted identity
+          // so the gate routes to Login.
+          useAppStore.getState().clearAuthUser();
+          return;
+        }
+        useAppStore.getState().setAuthUser(user);
+        await initAfterAuth(user.id);
+      } catch {
+        // Couldn't validate (offline / timeout / server error). Don't sign the
+        // user out — keep the persisted identity so a returning user stays in
+        // and the app degrades gracefully; we re-validate on the next launch.
+        if (cancelled) return;
+        const uid = useAppStore.getState().userId;
+        if (uid) {
+          try {
+            await initAfterAuth(uid);
+          } catch {
+            // best-effort — cloud reconcile/sync will retry next launch
+          }
+        }
       }
-      useAppStore.getState().setAuthUser(user);
-      await initAfterAuth(user.id);
     })();
     return () => {
       cancelled = true;

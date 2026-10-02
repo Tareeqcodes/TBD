@@ -135,7 +135,7 @@ export default async ({ req, res, log, error }) => {
   // --- Action: one turn of the live rehearsal partner (audio optional) ---
   if (body.action === 'converse') {
     try {
-      const guard = await usageGuard({ req, action: 'converse', subscribed: body.subscribed, log });
+      const guard = await usageGuard({ req, userId: body.userId, action: 'converse', subscribed: body.subscribed, log });
       if (guard.limited) return res.json({ status: 'error', message: 'Daily limit reached.' });
       const result = await converse(
         body.scenario || 'a casual conversation',
@@ -1025,10 +1025,12 @@ function perUserLimit(action, subscribed) {
     if (action === 'grade_phrase') return 120;
     return null;
   }
-  // Free tier: 5/day per action (rep = speed round + curveball; converse = live
-  // rehearsal turns; grade_phrase = phrase-drill checks; hints).
+  // Free tier: 5/day per action (rep = speed round + curveball; grade_phrase =
+  // phrase-drill + Echo checks; hints). Live rehearsal (converse) is Pro-only, so
+  // free gets 0 — the client already gates it; this is the authoritative backstop
+  // for a bypassed client.
   if (action === 'rep') return Number(process.env.FREE_REPS_PER_DAY ?? 5);
-  if (action === 'converse') return 5;
+  if (action === 'converse') return 0;
   if (action === 'suggest_response_hint') return 5;
   if (action === 'grade_phrase') return 5;
   return null;

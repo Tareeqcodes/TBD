@@ -24,20 +24,21 @@ const LIME = '#C8F04A';
 const MUTED = '#9A9488';
 
 const BENEFITS = [
-  'Unlimited reps and full naturalness coaching',
-  'Evening Review curveballs + before/after voice',
-  'Every language  English, Spanish & more',
+  'Unlimited daily practice  no 5-a-day cap',
+  'Longer sets  8, 12 & 20-cue drills',
+  'Live Rehearsal  hold a real conversation',
+  'Hear your before & after',
+  'Add more languages  a separate course each',
 ];
 
-const FALLBACK_MONTHLY = '$3.99';
-const FALLBACK_ANNUAL = '$39.99';
+const FALLBACK_MONTHLY = '$14.99';
+const FALLBACK_ANNUAL = '$99.99';
 
 // Context-driven headline — makes the paywall land as a direct answer to what
 // the user just tapped (vs. a generic upsell).
 const HEADLINES: Record<string, string> = {
   long_sessions: 'Go longer\nwith Pro.',
   before_after: 'Hear your\nprogress.',
-  premium_voice: 'A natural\nvoice.',
   live_rehearsal: 'Rehearse it\nlive.',
 };
 
@@ -136,7 +137,7 @@ export function PaywallScreen({ route, navigation }: Props) {
             <PlanCard
               label="ANNUAL"
               price={annual?.priceString ?? FALLBACK_ANNUAL}
-              note={annual?.freeTrialLabel ? `${annual.freeTrialLabel} · save 16%` : 'Best value'}
+              note={annual?.freeTrialLabel ? `${annual.freeTrialLabel} · save 44%` : 'Best value'}
               highlighted
               disabled={busy}
               onPress={() => onPlan(annual)}

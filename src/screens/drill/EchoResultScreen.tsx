@@ -19,7 +19,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'EchoResult'>;
 // nudges a retry until it's close — that's how a correction moves from
 // "recognised" to "automatic". Deliberate practice, so it never touches the
 // spaced-review schedule (no phrasingId passed).
-type Verdict = 'checking' | 'pass' | 'close' | 'miss' | 'silent' | 'ungraded';
+type Verdict = 'checking' | 'pass' | 'close' | 'miss' | 'silent' | 'ungraded' | 'capped';
 
 export function EchoResultScreen({ route, navigation }: Props) {
   const styles = useThemedStyles(makeStyles);
@@ -56,8 +56,10 @@ export function EchoResultScreen({ route, navigation }: Props) {
       else if (res.status === 'ok' && res.pass) v = 'pass';
       else if (res.status === 'ok' && (res.closeness ?? 0) >= 0.4) v = 'close';
       else if (res.status === 'ok') v = 'miss';
+      else if (res.status === 'rep_limit') v = 'capped'; // free daily cap hit
       else v = 'ungraded'; // offline / not configured — don't punish the user
       setVerdict(v);
+      if (v === 'capped') logEvent('paywall_hit', { source: 'echo_cap' });
       logEvent('echo_completed', { pass: v === 'pass', closeness: res.closeness ?? null });
       if (v === 'pass') haptics.success();
       else haptics.light();
@@ -76,7 +78,9 @@ export function EchoResultScreen({ route, navigation }: Props) {
   }, []);
 
   const landed = verdict === 'pass';
+  const capped = verdict === 'capped';
   const copy = VERDICT_COPY[verdict];
+  const discIcon = landed ? 'check' : capped ? 'lock' : 'rotate-ccw';
 
   const playMine = () => {
     if (!audioUri) return;
@@ -115,7 +119,7 @@ export function EchoResultScreen({ route, navigation }: Props) {
           <Animated.View
             style={[styles.check, !landed && styles.checkMiss, { transform: [{ scale: pop }] }]}
           >
-            <Icon name={landed ? 'check' : 'rotate-ccw'} size={38} color={colors.onLime} />
+            <Icon name={discIcon} size={38} color={colors.onLime} />
           </Animated.View>
         )}
         <AppText variant="largeTitle" center style={styles.title}>
@@ -152,13 +156,19 @@ export function EchoResultScreen({ route, navigation }: Props) {
       </View>
 
       <View style={styles.footer}>
-        {/* On a miss, echoing again is the primary action; on a pass it's optional. */}
-        <Button
-          label="Echo again"
-          variant={landed ? 'secondary' : 'primary'}
-          icon="rotate-ccw"
-          onPress={echoAgain}
-        />
+        {capped ? (
+          // Out of free checks — echoing again just re-hits the cap, so the
+          // upgrade is the primary path.
+          <Button label="Go Pro" variant="primary" icon="star" onPress={() => navigation.navigate('Paywall')} />
+        ) : (
+          /* On a miss, echoing again is the primary action; on a pass it's optional. */
+          <Button
+            label="Echo again"
+            variant={landed ? 'secondary' : 'primary'}
+            icon="rotate-ccw"
+            onPress={echoAgain}
+          />
+        )}
         <Button label="Done" variant={landed ? 'primary' : 'secondary'} onPress={() => navigation.goBack()} />
       </View>
     </Screen>
@@ -172,6 +182,7 @@ const VERDICT_COPY: Record<Verdict, { title: string; sub: string }> = {
   miss: { title: 'Give it another go.', sub: 'Hear the natural version, then say it back as closely as you can.' },
   silent: { title: "Didn't catch that.", sub: 'Tap Echo again and say it out loud.' },
   ungraded: { title: 'That landed.', sub: 'Compare yours with the natural version, and say it a couple more times.' },
+  capped: { title: "That's today's free reps.", sub: 'Go Pro for unlimited Echo and speed rounds — or come back tomorrow.' },
 };
 
 const makeStyles = () =>

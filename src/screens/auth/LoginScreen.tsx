@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, Icon, useToast } from '../../components';
+import { AppText, useToast } from '../../components';
 import { fonts, spacing } from '../../theme';
 import { useAppStore } from '../../store/useAppStore';
 import { signInWithApple, signInWithGoogle, AUTH_CANCELLED } from '../../services/session';
@@ -22,8 +22,8 @@ const FAINT = '#6B665C';
 const LIME = '#C8F04A';
 
 // Sign-in gate (design 11 / 11b). First-time users see the "Reflex Learn." value
-// prop; a returning user (remembered name) sees the "¿Seguimos?" welcome-back
-// with their profile. Apple (iOS) + Google. Mandatory — no skip.
+// prop; a returning user (remembered name) sees a "Welcome back." greeting.
+// Apple (iOS) + Google. Mandatory — no skip.
 export function LoginScreen(_props: Props) {
   const showToast = useToast();
   const setAuthUser = useAppStore((s) => s.setAuthUser);
@@ -112,12 +112,7 @@ export function LoginScreen(_props: Props) {
           <AppText style={styles.errorLine}>
             Couldn't reach the server. Check your connection and tap a button above to try again.
           </AppText>
-        ) : (
-          <View style={styles.fineRow}>
-            <Icon name="lock" size={13} color={FAINT} />
-            <AppText style={styles.fine}>Your voice never leaves this phone.</AppText>
-          </View>
-        )}
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -196,8 +191,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.85 },
   dim: { opacity: 0.5 },
 
-  fineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 14 },
-  fine: { fontFamily: fonts.regular, fontSize: 12.5, color: FAINT },
   errorLine: {
     fontFamily: fonts.medium,
     fontSize: 12.5,

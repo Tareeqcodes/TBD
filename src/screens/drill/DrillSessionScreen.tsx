@@ -212,12 +212,12 @@ export function DrillSessionScreen({ route, navigation }: Props) {
           </AppText>
         </View>
         <View style={styles.deniedFooter}>
-          <Pressable style={styles.limePill} onPress={() => Linking.openSettings()}>
+          <Pressable style={styles.limePill} onPress={() => Linking.openSettings()} accessibilityRole="button" accessibilityLabel="Open Settings">
             <AppText variant="heading" color={INK}>
               Open Settings
             </AppText>
           </Pressable>
-          <Pressable style={styles.exitBig} onPress={onExit}>
+          <Pressable style={styles.exitBig} onPress={onExit} accessibilityRole="button" accessibilityLabel="Go back">
             <AppText variant="label" color={MUTED}>
               Go back
             </AppText>

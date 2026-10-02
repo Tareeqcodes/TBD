@@ -112,7 +112,7 @@ export type RootStackParamList = {
   // soft upsell opened from a locked feature (dismissible).
   // `required` = the hard gate after onboarding (no dismiss); `context` swaps
   // the paywall headline for a feature-specific hook ('long_sessions' etc).
-  Paywall: { required?: boolean; context?: 'long_sessions' | 'before_after' | 'premium_voice' | 'live_rehearsal' } | undefined;
+  Paywall: { required?: boolean; context?: 'long_sessions' | 'before_after' | 'live_rehearsal' } | undefined;
 };
 
 declare global {

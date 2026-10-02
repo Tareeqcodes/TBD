@@ -130,7 +130,7 @@ export function PhraseDrillScreen({ navigation }: Props) {
             Keep practicing — phrases you keep missing will show up here to drill.
           </AppText>
         </View>
-        <Pressable style={styles.limePill} onPress={exit}>
+        <Pressable style={styles.limePill} onPress={exit} accessibilityRole="button" accessibilityLabel="Done">
           <AppText variant="heading" color={INK}>
             Done
           </AppText>
@@ -192,7 +192,12 @@ export function PhraseDrillScreen({ navigation }: Props) {
               Hear it again
             </AppText>
           </Pressable>
-          <Pressable style={styles.limePill} onPress={next}>
+          <Pressable
+            style={styles.limePill}
+            onPress={next}
+            accessibilityRole="button"
+            accessibilityLabel={index + 1 >= total ? 'Finish' : 'Next phrase'}
+          >
             <AppText variant="heading" color={INK}>
               {index + 1 >= total ? 'Finish' : 'Next phrase'}
             </AppText>
@@ -238,12 +243,12 @@ function Recorder({
         <AppText variant="heading" color={PAPER} center>
           Microphone is off
         </AppText>
-        <Pressable style={styles.limePill} onPress={() => Linking.openSettings()}>
+        <Pressable style={styles.limePill} onPress={() => Linking.openSettings()} accessibilityRole="button" accessibilityLabel="Open Settings">
           <AppText variant="heading" color={INK}>
             Open Settings
           </AppText>
         </Pressable>
-        <Pressable style={styles.ghost} onPress={onBack}>
+        <Pressable style={styles.ghost} onPress={onBack} accessibilityRole="button" accessibilityLabel="Go back">
           <AppText variant="label" color={MUTED}>
             Go back
           </AppText>

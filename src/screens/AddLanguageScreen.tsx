@@ -47,8 +47,8 @@ export function AddLanguageScreen() {
 
   const annual = plans?.find((p) => p.period === 'annual');
   const monthly = plans?.find((p) => p.period === 'monthly');
-  const monthlyPrice = monthly?.priceString || '$3.99';
-  const annualPrice = annual?.priceString || '$29';
+  const monthlyPrice = monthly?.priceString || '$14.99';
+  const annualPrice = annual?.priceString || '$99.99';
   const trial = annual?.freeTrialLabel || monthly?.freeTrialLabel || '7 days free';
 
   const activate = (lng: Language) => {

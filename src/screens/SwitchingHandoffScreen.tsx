@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText, Icon } from '../components';
 import { colors, fonts, radius, spacing, useThemedStyles } from '../theme';
-import { LANGUAGE_META } from '../constants/languages';
+import { LANGUAGE_META, accentLabel } from '../constants/languages';
 import { useAppStore } from '../store/useAppStore';
 import { refreshPhrasings } from '../services/appBootstrap';
 import type { RootStackParamList } from '../navigation/types';
@@ -90,7 +90,7 @@ export function SwitchingHandoffScreen({ route, navigation }: Props) {
           <AppText style={styles.codeTo}>{toMeta.short}</AppText>
           <View style={styles.wakingRow}>
             <Animated.View style={[styles.liveDotSm, dotStyle]} />
-            <AppText style={styles.codeMeta}>WAKING · {toAccent}</AppText>
+            <AppText style={styles.codeMeta}>WAKING · {accentLabel(to, toAccent)}</AppText>
           </View>
         </View>
       </View>

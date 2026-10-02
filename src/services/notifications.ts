@@ -38,7 +38,7 @@ const ANDROID_CHANNEL_ID = 'daily-reminder';
 const REMINDER_COPY = [
   { title: 'Time for your reps 🎤', body: 'A 2-minute session keeps your streak alive.' },
   { title: "Don't lose your flow", body: 'Drop in for a quick speaking warm-up.' },
-  { title: 'Your daily ritual is waiting', body: 'Sound more natural — one short session.' },
+  { title: 'Your daily practice is waiting', body: 'Sound more natural — one short session.' },
   { title: 'Keep the streak going 🔥', body: 'Just a couple of reps today.' },
 ];
 

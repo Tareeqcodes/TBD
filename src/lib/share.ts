@@ -1,7 +1,7 @@
 import { Share, type View } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
-import { APP_NAME, APP_SCHEME, INSTALL_URL } from '../constants/brand';
+import { APP_NAME, APP_SCHEME } from '../constants/brand';
 import type { DrillMode } from '../store/useAppStore';
 
 // Capture an off-screen ShareCard view to a 1080×1920 PNG and open the share
@@ -60,7 +60,6 @@ export function buildChallengeMessage(args: {
     scoreLine,
     'Think you can beat me? Open it here:',
     deepLink,
-    `New to ${APP_NAME}? ${INSTALL_URL}`,
   ].join('\n');
 }
 

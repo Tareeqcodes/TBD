@@ -62,7 +62,7 @@ export function LanguageDetailScreen() {
           <AppText style={styles.code}>{meta.short}</AppText>
           <View style={styles.activeRow}>
             <View style={styles.dot} />
-            <AppText style={styles.activeMeta}>ACTIVE · {lp.accent}</AppText>
+            <AppText style={styles.activeMeta}>ACTIVE · {accentLabel(activeLanguage, lp.accent)}</AppText>
           </View>
         </View>
         <View style={styles.heroRight}>
@@ -210,6 +210,7 @@ function PickerSheet({
               onPress={() => onPick(o.key)}
               style={({ pressed }) => [styles.sheetRow, o.selected && styles.sheetRowActive, pressed && styles.pressed]}
               accessibilityRole="radio"
+              accessibilityLabel={o.label}
               accessibilityState={{ selected: o.selected }}
             >
               <AppText variant="label" color={o.selected ? colors.onLime : colors.text} style={styles.flex1}>

@@ -389,7 +389,15 @@ export const useAppStore = create<AppState>()(
       sessionPhrasingChanges: [],
 
       setFocus: (focus) => set({ focus }),
-      setActiveLanguage: (language) => set({ activeLanguage: language }),
+      setActiveLanguage: (language) =>
+        set((s) => ({
+          activeLanguage: language,
+          // Guarantee a progress entry so UI selectors that index
+          // byLang[activeLanguage] can never read undefined.
+          byLang: s.byLang[language]
+            ? s.byLang
+            : { ...s.byLang, [language]: emptyLangProgress(language) },
+        })),
       setLanguages: (languages) =>
         set((s) => ({
           languages: languages.length ? languages : ['en'],
@@ -433,8 +441,11 @@ export const useAppStore = create<AppState>()(
           // Bootstrap (account.get) doesn't know the provider — keep the stored one.
           authProvider: user.provider ?? s.authProvider,
         })),
-      // Keep name/email/provider for the returning-user Login screen.
-      clearAuthUser: () => set({ userId: null }),
+      // Clear the identity AND profile — on a real sign-out nothing personal
+      // should linger on the device (Appwrite re-populates name/email on the
+      // next sign-in). The inconclusive-network path keeps the id instead of
+      // calling this, so a returning user is never wiped just for being offline.
+      clearAuthUser: () => set({ userId: null, userName: null, userEmail: null, authProvider: null }),
       hydrateProgress: (p) =>
         set((s) => {
           // Merge cloud per-language numbers in, preserving local-only fields
@@ -890,6 +901,24 @@ export const useAppStore = create<AppState>()(
           }
         }
         return persisted;
+      },
+      // Runs on every rehydrate (migrate only runs on a version bump). Heals the
+      // byLang map so every owned language AND the active one always have an
+      // entry — the UI indexes byLang[activeLanguage] directly, so a missing key
+      // (corrupted/partial persisted state) would otherwise crash the tab.
+      merge: (persisted, current) => {
+        const merged = { ...current, ...(persisted as Partial<AppState>) };
+        const byLang = { ...current.byLang, ...(merged.byLang ?? {}) } as Record<Language, LangProgress>;
+        const languages: Language[] = merged.languages?.length ? merged.languages : ['en'];
+        const needed = new Set<Language>([...languages, merged.activeLanguage ?? 'en']);
+        needed.forEach((lng) => {
+          if (!byLang[lng]) byLang[lng] = emptyLangProgress(lng);
+        });
+        merged.byLang = byLang;
+        merged.languages = languages;
+        // Keep the active language one we actually own.
+        if (!languages.includes(merged.activeLanguage)) merged.activeLanguage = languages[0];
+        return merged;
       },
       // Persist progress/settings/onboarding — not the transient session buffer.
       partialize: (s) => ({

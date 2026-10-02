@@ -129,7 +129,11 @@ export function ProgressScreen() {
         label={canBeforeAfter ? 'Hear your before & after' : 'Hear your before & after (Pro)'}
         icon={canBeforeAfter ? 'headphones' : 'lock'}
         variant="secondary"
-        onPress={() => navigation.navigate(canBeforeAfter ? 'BeforeAfter' : 'Paywall')}
+        onPress={() =>
+          canBeforeAfter
+            ? navigation.navigate('BeforeAfter')
+            : navigation.navigate('Paywall', { context: 'before_after' })
+        }
         style={styles.improveBtn}
       />
 

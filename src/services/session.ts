@@ -16,14 +16,20 @@ WebBrowser.maybeCompleteAuthSession();
 // A sentinel the UI can special-case to stay silent when the user backs out.
 export const AUTH_CANCELLED = 'cancelled';
 
-/** The live signed-in account, or null if there's no valid session. */
+/**
+ * The live signed-in account, or null if there's genuinely no valid session.
+ * Throws on an inconclusive failure (offline / timeout / server error) so the
+ * caller can keep a persisted identity instead of signing the user out — only a
+ * 401 means "no session".
+ */
 export async function getCurrentUser(): Promise<AuthUser | null> {
   if (!isAppwriteConfigured) return null;
   try {
     const me = await account.get();
     return { id: me.$id, name: me.name || null, email: me.email || null, provider: null };
-  } catch {
-    return null; // no session / offline
+  } catch (e: any) {
+    if (e?.code === 401) return null; // definitively signed out
+    throw e; // network/offline/other — don't treat as "no session"
   }
 }
 
