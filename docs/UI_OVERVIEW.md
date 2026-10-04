@@ -1,4 +1,4 @@
-# Reflex — UI/UX Design Brief (current state, for design feedback)
+# Parlance — UI/UX Design Brief (current state, for design feedback)
 
 > Paste this into an AI/design tool to get redesign feedback. It describes what
 > the app is, its current visual system, every screen, the interaction patterns,
@@ -8,7 +8,7 @@
 
 ## 1. What the app is (context for the reviewer)
 
-**Reflex** is a mobile app (iOS + Android, React Native) that helps **fluent**
+**Parlance** is a mobile app (iOS + Android, React Native) that helps **fluent**
 English speakers sound **more natural** when they talk — fixing word-pairing /
 collocation habits ("do a decision" → "make a decision", "open my system" →
 "turn on my computer"), not grammar. You speak out loud into the phone; it

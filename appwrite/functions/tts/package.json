@@ -1,7 +1,7 @@
 {
   "name": "tts",
   "version": "1.0.0",
-  "description": "Reflex Learn: text → natural speech (ElevenLabs) with a Storage cache. Provider-agnostic voice seam.",
+  "description": "Parlance: text → natural speech (ElevenLabs) with a Storage cache. Provider-agnostic voice seam.",
   "type": "module",
   "main": "main.js",
   "scripts": {

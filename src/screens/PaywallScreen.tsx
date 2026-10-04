@@ -5,6 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText, Icon, useToast } from '../components';
 import { fonts, radius, spacing } from '../theme';
 import { useAppStore } from '../store/useAppStore';
+import { APP_NAME } from '../constants/brand';
 import {
   getPlans,
   purchase,
@@ -110,7 +111,7 @@ export function PaywallScreen({ route, navigation }: Props) {
       <View style={styles.body}>
         <View style={styles.proPill}>
           <AppText variant="overline" color={INK}>
-            REFLEX PRO
+            {APP_NAME.toUpperCase()} PRO
           </AppText>
         </View>
         <AppText color={PAPER} style={styles.headline}>

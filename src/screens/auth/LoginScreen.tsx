@@ -6,6 +6,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText, useToast } from '../../components';
 import { fonts, spacing } from '../../theme';
 import { useAppStore } from '../../store/useAppStore';
+import { APP_NAME } from '../../constants/brand';
 import { signInWithApple, signInWithGoogle, AUTH_CANCELLED } from '../../services/session';
 import { initAfterAuth } from '../../services/appBootstrap';
 import { logEvent } from '../../services/analytics';
@@ -21,7 +22,7 @@ const CREAM = '#FDFBF4';
 const FAINT = '#6B665C';
 const LIME = '#C8F04A';
 
-// Sign-in gate (design 11 / 11b). First-time users see the "Reflex Learn." value
+// Sign-in gate (design 11 / 11b). First-time users see the "Parlance." value
 // prop; a returning user (remembered name) sees a "Welcome back." greeting.
 // Apple (iOS) + Google. Mandatory — no skip.
 export function LoginScreen(_props: Props) {
@@ -59,13 +60,13 @@ export function LoginScreen(_props: Props) {
       {/* Brand lockup */}
       <View style={styles.brand}>
         <View style={styles.dot} />
-        <AppText style={styles.wordmark}>Reflex</AppText>
+        <AppText style={styles.wordmark}>{APP_NAME}</AppText>
       </View>
 
       {/* Body — anchored to the bottom, above the buttons */}
       <View style={styles.body}>
         <AppText style={styles.overline}>SIGN IN</AppText>
-        <AppText style={styles.headline}>{returning ? 'Welcome back.' : 'Reflex Learn.'}</AppText>
+        <AppText style={styles.headline}>{returning ? 'Welcome back.' : `${APP_NAME}.`}</AppText>
       </View>
 
       {/* Buttons */}

@@ -15,6 +15,7 @@ import { refreshPhrasings } from '../../services/appBootstrap';
 import { pruneOrphanRecordings } from '../../services/audioRetention';
 import { logEvent } from '../../services/analytics';
 import { PROMPTS_PER_SESSION, type PromptCategory } from '../../constants/prompts';
+import { APP_NAME } from '../../constants/brand';
 import { useAppStore, type DrillMode, type SessionLength } from '../../store/useAppStore';
 import type { MainTabParamList, RootStackParamList } from '../../navigation/types';
 
@@ -245,7 +246,7 @@ export function HomeScreen({ navigation }: Props) {
             <Icon name="mic" size={15} color={colors.onLime} />
           </View>
           <AppText variant="heading" style={styles.wordmark}>
-            Reflex
+            {APP_NAME}
           </AppText>
         </View>
         {/* Course indicator (12c) — replaces the streak pill; opens Language detail. */}
