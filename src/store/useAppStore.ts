@@ -178,8 +178,8 @@ export const emptyLangProgress = (language: Language = 'en'): LangProgress => ({
 // --- Store ---------------------------------------------------------------
 
 interface AppState {
-  // Identity — a real Apple/Google account (Appwrite). userId is null until the
-  // user signs in; it is validated against a live Appwrite session at bootstrap.
+  // Identity — a real Apple/Google account (Supabase Auth). userId is null until
+  // the user signs in; it is restored from the local Supabase session at bootstrap.
   hasCompletedOnboarding: boolean;
   focus: Focus[];
   userId: string | null;
@@ -442,7 +442,7 @@ export const useAppStore = create<AppState>()(
           authProvider: user.provider ?? s.authProvider,
         })),
       // Clear the identity AND profile — on a real sign-out nothing personal
-      // should linger on the device (Appwrite re-populates name/email on the
+      // should linger on the device (Supabase re-populates name/email on the
       // next sign-in). The inconclusive-network path keeps the id instead of
       // calling this, so a returning user is never wiped just for being offline.
       clearAuthUser: () => set({ userId: null, userName: null, userEmail: null, authProvider: null }),

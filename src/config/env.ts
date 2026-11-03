@@ -1,46 +1,26 @@
 import Constants from 'expo-constants';
 
-// Non-secret Appwrite config (project/bucket/function IDs are safe on the client).
-// The OpenAI + Anthropic API keys live ONLY in the Appwrite Function's
-// environment — never here, never in the app bundle.
+// Non-secret client config from app.json `extra`. Secrets (OpenAI, Anthropic,
+// ElevenLabs) live only in the Supabase Edge Function environment — never here.
 const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string>;
 
 const filled = (v: string) => !!v && !v.startsWith('REPLACE_WITH');
 
-export const appwriteConfig = {
-  endpoint: extra.appwriteEndpoint ?? 'https://cloud.appwrite.io/v1',
-  projectId: extra.appwriteProjectId ?? '',
-  audioBucketId: extra.appwriteAudioBucketId ?? '',
-  analyzeFunctionId: extra.appwriteAnalyzeFunctionId ?? '',
-  // Premium TTS (ElevenLabs) proxy + cache. Optional — falls back to device TTS.
-  ttsFunctionId: extra.appwriteTtsFunctionId ?? '',
-  // Cloud progress backup (optional — local persistence works without it).
-  progressDatabaseId: extra.appwriteProgressDatabaseId ?? '',
-  progressCollectionId: extra.appwriteProgressCollectionId ?? '',
-  // Product analytics events (optional — same database as progress).
-  eventsCollectionId: extra.appwriteEventsCollectionId ?? '',
-  // Phrasing-collection review items (same database as progress). Written
-  // server-side by analyze-rep; read by the client from Phase 2b on.
-  phrasingCollectionId: extra.appwritePhrasingCollectionId ?? '',
+// --- Supabase. URL + anon key are safe on the client. ---
+export const supabaseConfig = {
+  url: extra.supabaseUrl ?? '',
+  anonKey: extra.supabaseAnonKey ?? '',
 };
 
-/** True once the placeholders in app.json have been filled with real IDs. */
-export const isAppwriteConfigured =
-  filled(appwriteConfig.projectId) && filled(appwriteConfig.analyzeFunctionId);
+/** True once the Supabase URL + anon key are filled in app.json. */
+export const isSupabaseConfigured =
+  filled(supabaseConfig.url) && filled(supabaseConfig.anonKey);
 
-/** True once the premium-voice (/tts) function is wired up. */
+/** Sentry DSN (public, safe on the client). Empty/placeholder → Sentry stays off. */
+export const sentryDsn = filled(extra.sentryDsn ?? '') ? extra.sentryDsn : '';
+
+/** True once premium voice is enabled: Supabase configured AND the flag flipped
+ *  in app.json. Default OFF so the app uses device TTS until ElevenLabs + the
+ *  `tts` Edge Function are set up and deployed. */
 export const isTtsConfigured =
-  filled(appwriteConfig.projectId) && filled(appwriteConfig.ttsFunctionId);
-
-/** True once the cloud progress collection IDs are filled in. */
-export const isProgressSyncConfigured =
-  filled(appwriteConfig.progressDatabaseId) &&
-  filled(appwriteConfig.progressCollectionId);
-
-/** True once the analytics events collection is configured. */
-export const isAnalyticsConfigured =
-  filled(appwriteConfig.progressDatabaseId) && filled(appwriteConfig.eventsCollectionId);
-
-/** True once the phrasing-collection review collection is configured. */
-export const isPhrasingConfigured =
-  filled(appwriteConfig.progressDatabaseId) && filled(appwriteConfig.phrasingCollectionId);
+  isSupabaseConfigured && extra.premiumVoiceEnabled === 'true';

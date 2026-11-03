@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -47,6 +47,8 @@ export function LoginScreen(_props: Props) {
       await initAfterAuth(user.id);
     } catch (e: any) {
       if (e?.message !== AUTH_CANCELLED) {
+        // Log the real reason for diagnostics; show the user a friendly message.
+        console.warn(`[sign-in:${provider}]`, e?.code ?? '', e?.message ?? e);
         setFailed(true);
         showToast("Couldn't sign you in. Please try again.");
       }

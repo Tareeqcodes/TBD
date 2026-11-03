@@ -1,5 +1,5 @@
-import { functions } from '../lib/appwrite';
-import { appwriteConfig, isAppwriteConfigured } from '../config/env';
+import { invokeAnalyze } from './analyzeFn';
+import { isSupabaseConfigured } from '../config/env';
 import { useAppStore, getActiveLanguage, type DrillMode, type Focus } from '../store/useAppStore';
 import { promptTexts, type PromptCategory } from '../constants/prompts';
 import { type Level } from '../constants/languages';
@@ -83,28 +83,23 @@ export async function fetchSessionPrompts(
   category?: PromptCategory
 ): Promise<string[]> {
   const pool = shuffle(promptTexts(getActiveLanguage(), mode)).slice(0, count);
-  if (!isAppwriteConfigured) return pool;
+  if (!isSupabaseConfigured) return pool;
   try {
-    const exec = functions.createExecution(
-      appwriteConfig.analyzeFunctionId,
-      JSON.stringify({
-        action: 'suggest_prompts',
-        style: mode,
-        count,
-        language: getActiveLanguage(),
-        focus: buildCueFocus(),
-        difficulty: cueDifficulty(),
-        category, // #8 — bias toward a weak topic category when provided
-      }),
-      false
-    );
+    const exec = invokeAnalyze({
+      action: 'suggest_prompts',
+      style: mode,
+      count,
+      language: getActiveLanguage(),
+      focus: buildCueFocus(),
+      difficulty: cueDifficulty(),
+      category, // #8 — bias toward a weak topic category when provided
+    });
     // Cap the wait so a cold function never leaves the user staring at a spinner.
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000));
-    const execution = await Promise.race([exec, timeout]);
-    if (!execution) return pool;
-    const parsed = JSON.parse(execution.responseBody || '{}');
-    if (parsed.status === 'ok' && Array.isArray(parsed.prompts) && parsed.prompts.length >= 3) {
-      const ai = parsed.prompts.filter((p: unknown) => typeof p === 'string' && (p as string).trim());
+    const data = await Promise.race([exec, timeout]);
+    if (!data) return pool;
+    if (data.status === 'ok' && Array.isArray(data.prompts) && data.prompts.length >= 3) {
+      const ai = data.prompts.filter((p: unknown) => typeof p === 'string' && (p as string).trim());
       if (ai.length >= 3) return ai.slice(0, count);
     }
   } catch {
@@ -144,21 +139,16 @@ function shuffle<T>(list: T[]): T[] {
 // Fresh each time (no caching) — Evening Review reactive practice.
 export async function fetchCurveballs(count = 5): Promise<string[]> {
   const fallback = STATIC_CURVEBALLS[getActiveLanguage()] ?? STATIC_CURVEBALLS.en;
-  if (!isAppwriteConfigured) return shuffle(fallback);
+  if (!isSupabaseConfigured) return shuffle(fallback);
   try {
-    const execution = await functions.createExecution(
-      appwriteConfig.analyzeFunctionId,
-      JSON.stringify({
-        action: 'suggest_prompts',
-        style: 'curveball',
-        count,
-        language: getActiveLanguage(),
-      }),
-      false
-    );
-    const parsed = JSON.parse(execution.responseBody || '{}');
-    if (parsed.status === 'ok' && Array.isArray(parsed.prompts) && parsed.prompts.length >= 3) {
-      return shuffle(parsed.prompts);
+    const data = await invokeAnalyze({
+      action: 'suggest_prompts',
+      style: 'curveball',
+      count,
+      language: getActiveLanguage(),
+    });
+    if (data?.status === 'ok' && Array.isArray(data.prompts) && data.prompts.length >= 3) {
+      return shuffle(data.prompts);
     }
   } catch {
     // fall through

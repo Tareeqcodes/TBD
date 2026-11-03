@@ -1,14 +1,13 @@
 // JSON Schema for Claude's structured output. PRIMARY task = word-choice
-// naturalness / collocation; hesitation + fillers are secondary.
-// Structured outputs require additionalProperties:false and explicit enums.
+// naturalness / collocation; hesitation + fillers are secondary. Structured
+// outputs require additionalProperties:false and every field in `required` —
+// which is also what OpenAI's strict json_schema mode needs, so the same object
+// works against both providers.
 export const FEEDBACK_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    naturalness_rating: {
-      type: 'string',
-      enum: ['natural', 'a_little_off', 'unnatural'],
-    },
+    naturalness_rating: { type: 'string', enum: ['natural', 'a_little_off', 'unnatural'] },
     naturalness_issues: {
       type: 'array',
       items: {
@@ -18,13 +17,7 @@ export const FEEDBACK_SCHEMA = {
           said: { type: 'string' },
           issue: {
             type: 'string',
-            enum: [
-              'wrong_collocation',
-              'wrong_preposition',
-              'literal_translation',
-              'too_formal',
-              'other',
-            ],
+            enum: ['wrong_collocation', 'wrong_preposition', 'literal_translation', 'too_formal', 'other'],
           },
           better: { type: 'string' },
         },
@@ -36,10 +29,7 @@ export const FEEDBACK_SCHEMA = {
     filler_word_count: { type: 'integer' },
     filler_words_used: { type: 'array', items: { type: 'string' } },
     completed_thought: { type: 'boolean' },
-    response_relevance: {
-      type: 'string',
-      enum: ['on-topic', 'partially-related', 'off-topic'],
-    },
+    response_relevance: { type: 'string', enum: ['on-topic', 'partially-related', 'off-topic'] },
     encouragement_note: { type: 'string' },
   },
   required: [
@@ -74,10 +64,6 @@ Rules:
 
 Output only the structured JSON.`;
 
-// Spanish naturalness coaching. Same schema; the user is a fluent Spanish
-// speaker who wants to sound native. Per product decision, the "said" and
-// "better" phrases are in SPANISH, but every explanation/encouragement is in
-// ENGLISH (the user's UI language).
 export const SYSTEM_PROMPT_ES = `You coach a FLUENT Spanish speaker on whether their spoken phrasing sounds NATURAL — the way a native Spanish speaker would actually say it. This is your PRIMARY job.
 
 The user already knows Spanish grammar and vocabulary. Do NOT correct grammar as the main signal. The lens is strictly: "would a native Spanish speaker phrase it this way?" — word pairing (collocation), prepositions, anglicisms / literal translations from English, ser vs estar / por vs para misuse, false cognates, and stiff/over-formal phrasing.
@@ -104,6 +90,6 @@ Rules:
 Output only the structured JSON.`;
 
 /** Pick the grading system prompt for the target language (default English). */
-export function systemPromptFor(language) {
+export function systemPromptFor(language: string) {
   return language === 'es' ? SYSTEM_PROMPT_ES : SYSTEM_PROMPT;
 }

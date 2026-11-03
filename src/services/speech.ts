@@ -1,8 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Speech from 'expo-speech';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { functions } from '../lib/appwrite';
-import { appwriteConfig, isTtsConfigured } from '../config/env';
+import { supabase } from '../lib/supabase';
+import { isTtsConfigured } from '../config/env';
 import { entitled } from '../config/features';
 import { speechTag } from '../constants/languages';
 import { getActiveLanguage, useAppStore, type Language } from '../store/useAppStore';
@@ -25,7 +25,7 @@ function premiumAvailable(): boolean {
 // the device's built-in TTS. Swap the provider server-side in the /tts function
 // and nothing in the app changes.
 //
-// Flow:  local file cache  →  Appwrite /tts (cache → ElevenLabs → store)  →  play
+// Flow:  local file cache  →  Supabase /tts (cache → ElevenLabs → store)  →  play
 //        …and device TTS as the always-available fallback.
 
 const DIR = (FileSystem.cacheDirectory ?? '') + 'tts/';
@@ -69,14 +69,13 @@ async function resolvePremiumUri(
   const cached = await FileSystem.getInfoAsync(localPath);
   if (cached.exists) return localPath;
 
-  // Miss → the server checks its own (cross-device) cache and generates on miss.
-  const exec = await functions.createExecution(
-    appwriteConfig.ttsFunctionId,
-    JSON.stringify({ text, language, voice, accent }),
-    false
-  );
-  const parsed = JSON.parse(exec.responseBody || '{}') as TtsResponse;
-  if (parsed.status !== 'ok') return null;
+  // Miss → the Edge Function checks its own (cross-device) cache and generates
+  // on miss. The user's JWT is attached automatically by supabase-js.
+  const { data, error } = await supabase.functions.invoke('tts', {
+    body: { text, language, voice, accent },
+  });
+  const parsed = (error ? null : (data as TtsResponse)) ?? null;
+  if (!parsed || parsed.status !== 'ok') return null;
 
   if (parsed.url) {
     const dl = await FileSystem.downloadAsync(parsed.url, localPath);

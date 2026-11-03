@@ -3,10 +3,7 @@
     "name": "Parlance",
     "slug": "reflex",
     "version": "1.0.0",
-    "scheme": [
-      "reflex",
-      "appwrite-callback-6a7d94830005ae18d573"
-    ],
+    "scheme": "reflex",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -22,7 +19,7 @@
     "android": {
       "package": "com.tariqauwal.reflex",
       "adaptiveIcon": {
-        "backgroundColor": "#1E1B2E",
+        "backgroundColor": "#FDFBF4",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
@@ -53,24 +50,26 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#1E1B2E"
+          "backgroundColor": "#FDFBF4"
         }
       ],
       "expo-web-browser",
       "expo-apple-authentication",
-      "expo-asset"
+      "expo-asset",
+      [
+        "@sentry/react-native",
+        {
+          "organization": "build2bank",
+          "project": "tbd",
+          "url": "https://de.sentry.io/"
+        }
+      ]
     ],
     "extra": {
-      "appwriteEndpoint": "https://cloud.appwrite.io/v1",
-      "appwriteProjectId": "6a7d94830005ae18d573",
-      "appwriteAudioBucketId": "tts_cache",
-      "appwriteAnalyzeFunctionId": "6a93090e003c86e87e98",
-      "appwriteTtsFunctionId": "6a9309ca002c726db68b",
-      "liveRehearsalEnabled": "false",
-      "appwriteProgressDatabaseId": "reflex",
-      "appwriteProgressCollectionId": "progress",
-      "appwriteEventsCollectionId": "events",
-      "appwritePhrasingCollectionId": "phrasing",
+      "supabaseUrl": "https://infsrcxgpftttrvgzxna.supabase.co",
+      "premiumVoiceEnabled": "true",
+      "sentryDsn": "https://f245d52ecaa62fb46d20e9889026038b@o4512368830906368.ingest.de.sentry.io/4512368872194128",
+      "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImluZnNyY3hncGZ0dHRydmd6eG5hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE3MDU3MTMsImV4cCI6MjEwNzI4MTcxM30.H1ez3Fn5bzuDPP0EFWhwBTuHkTUSmDZwvcLpTHufDAM",
       "revenueCatApiKeyIos": "REPLACE_WITH_REVENUECAT_IOS_KEY",
       "revenueCatApiKeyAndroid": "goog_crUUMFsROgIfjlvuKxndhNoXXfa",
       "eas": {

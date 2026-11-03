@@ -1,5 +1,4 @@
-import { functions } from '../lib/appwrite';
-import { appwriteConfig, isAppwriteConfigured } from '../config/env';
+import { invokeAnalyze } from './analyzeFn';
 import { audioUriToBase64 } from '../lib/audioFile';
 import { getActiveLanguage, useAppStore, type Language } from '../store/useAppStore';
 import { entitled } from '../config/features';
@@ -44,24 +43,13 @@ export interface Debrief {
 }
 
 async function call(body: object): Promise<any | null> {
-  if (!isAppwriteConfigured) return null;
-  try {
-    const { userId, isSubscribed } = useAppStore.getState();
-    const execution = await functions.createExecution(
-      appwriteConfig.analyzeFunctionId,
-      JSON.stringify({
-        ...body,
-        language: getActiveLanguage(),
-        userId,
-        subscribed: entitled(isSubscribed),
-      }),
-      false
-    );
-    const parsed = JSON.parse(execution.responseBody || '{}');
-    return parsed.status === 'ok' ? parsed : null;
-  } catch {
-    return null;
-  }
+  const { isSubscribed } = useAppStore.getState();
+  const data = await invokeAnalyze({
+    ...body,
+    language: getActiveLanguage(),
+    subscribed: entitled(isSubscribed),
+  });
+  return data?.status === 'ok' ? data : null;
 }
 
 /** The partner's opening line (no audio). */

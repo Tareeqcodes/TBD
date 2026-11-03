@@ -1,6 +1,5 @@
-import { Permission, Query, Role } from 'react-native-appwrite';
-import { databases } from '../lib/appwrite';
-import { appwriteConfig, isProgressSyncConfigured } from '../config/env';
+import { supabase } from '../lib/supabase';
+import { isSupabaseConfigured } from '../config/env';
 import {
   useAppStore,
   type Language,
@@ -10,12 +9,11 @@ import {
 } from '../store/useAppStore';
 import { defaultAccent } from '../constants/languages';
 
-// Cloud backup of progress, keyed by the (anonymous) userId. One document per
-// user, document id = userId for O(1) upsert. Local persistence stays the
-// offline-first cache; the cloud doc is the durable source of truth.
-//
-// Per-language skill stats live under `byLang` (a JSON column). Streak + XP +
-// badges are SHARED across languages (the hybrid model).
+// Cloud backup of progress on Supabase, keyed by user_id. One row per user, the
+// whole snapshot stored in a single JSONB column (`data`) for O(1) upsert. Local
+// persistence stays the offline-first cache; the cloud row is the durable source
+// of truth. Streak + XP + badges are SHARED across languages; per-language skill
+// stats live under `byLang`.
 
 export interface ProgressSnapshot {
   streak: StreakState;
@@ -43,90 +41,54 @@ const emptyLangSnapshot = (language: Language = 'en'): LangProgressSnapshot => (
   level: null,
 });
 
-const emptyByLang = (): Record<Language, LangProgressSnapshot> => ({
-  en: emptyLangSnapshot('en'),
-  es: emptyLangSnapshot('es'),
-});
-
-const { progressDatabaseId: DB, progressCollectionId: COL } = appwriteConfig;
-
-const parse = <T>(v: unknown, fallback: T): T => {
-  if (typeof v !== 'string') return fallback;
-  try {
-    return JSON.parse(v) as T;
-  } catch {
-    return fallback;
-  }
-};
+// Fill any missing fields so a partial/older stored snapshot is always complete.
+function normalize(raw: any): ProgressSnapshot {
+  const byLang = raw?.byLang ?? {};
+  const gam = raw?.gamification ?? {};
+  return {
+    streak: {
+      current: raw?.streak?.current ?? 0,
+      longest: raw?.streak?.longest ?? 0,
+      lastActiveDate: raw?.streak?.lastActiveDate ?? null,
+    },
+    activeDays: Array.isArray(raw?.activeDays) ? raw.activeDays : [],
+    gamification: {
+      xp: gam.xp ?? 0,
+      badges: Array.isArray(gam.badges) ? gam.badges : [],
+      quickReps: gam.quickReps ?? 0,
+      cleanFillerStreak: gam.cleanFillerStreak ?? 0,
+      totalReps: gam.totalReps ?? 0,
+    },
+    byLang: {
+      en: { ...emptyLangSnapshot('en'), ...(byLang.en ?? {}) },
+      es: { ...emptyLangSnapshot('es'), ...(byLang.es ?? {}) },
+    },
+  };
+}
 
 export async function loadProgress(userId: string): Promise<ProgressSnapshot | null> {
-  if (!isProgressSyncConfigured) return null;
+  if (!isSupabaseConfigured) return null;
   try {
-    const doc: any = await databases.getDocument(DB, COL, userId);
-    const gam = parse<any>(doc.gamification, {});
-    // byLang is the new home for per-language stats. Fall back to the legacy
-    // flat columns (bestReflexMs/scoreHistory + gamification numbers) → en.
-    let byLang = doc.byLang ? parse<Record<Language, LangProgressSnapshot>>(doc.byLang, emptyByLang()) : null;
-    if (!byLang) {
-      byLang = {
-        en: {
-          scoreHistory: parse<number[]>(doc.scoreHistory, []),
-          reflexHistory: Array.isArray(gam.reflexHistory) ? gam.reflexHistory : [],
-          bestReflexMs: doc.bestReflexMs ?? null,
-          bestFluencyScore: gam.bestFluencyScore ?? null,
-          bestCombo: gam.bestCombo ?? 0,
-          spokenMs: 0,
-          accent: defaultAccent('en'),
-          level: null,
-        },
-        es: emptyLangSnapshot('es'),
-      };
-    }
-    return {
-      streak: {
-        current: doc.current ?? 0,
-        longest: doc.longest ?? 0,
-        lastActiveDate: doc.lastActiveDate ?? null,
-      },
-      activeDays: parse<string[]>(doc.activeDays, []),
-      gamification: {
-        xp: gam.xp ?? 0,
-        badges: Array.isArray(gam.badges) ? gam.badges : [],
-        quickReps: gam.quickReps ?? 0,
-        cleanFillerStreak: gam.cleanFillerStreak ?? 0,
-        totalReps: gam.totalReps ?? 0,
-      },
-      byLang: { en: byLang.en ?? emptyLangSnapshot('en'), es: byLang.es ?? emptyLangSnapshot('es') },
-    };
+    const { data, error } = await supabase
+      .from('progress')
+      .select('data')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error || !data?.data) return null; // no row yet / offline
+    return normalize(data.data);
   } catch {
-    return null; // 404 (no doc yet) or offline
+    return null;
   }
 }
 
 export async function saveProgress(userId: string, p: ProgressSnapshot): Promise<void> {
-  if (!isProgressSyncConfigured) return;
-  const data = {
-    userId,
-    current: p.streak.current,
-    longest: p.streak.longest,
-    lastActiveDate: p.streak.lastActiveDate,
-    activeDays: JSON.stringify(p.activeDays),
-    gamification: JSON.stringify(p.gamification),
-    byLang: JSON.stringify(p.byLang),
-  };
+  if (!isSupabaseConfigured) return;
   try {
-    await databases.updateDocument(DB, COL, userId, data);
+    await supabase
+      .from('progress')
+      .upsert({ user_id: userId, data: p as any, updated_at: new Date().toISOString() });
   } catch {
-    // Assume the doc doesn't exist yet → create it owned by this user.
-    try {
-      await databases.createDocument(DB, COL, userId, data, [
-        Permission.read(Role.user(userId)),
-        Permission.update(Role.user(userId)),
-        Permission.delete(Role.user(userId)),
-      ]);
-    } catch {
-      // give up silently — local persistence still holds the data
-    }
+    // give up silently — local persistence still holds the data
   }
 }
 
@@ -162,39 +124,26 @@ function mergeLang(a: LangProgressSnapshot, b: LangProgressSnapshot): LangProgre
   };
 }
 
-/** Merge so neither offline-local nor cloud progress is ever lost. */
 /**
- * Delete the user's cloud data: the progress doc (id = userId) plus any
- * server-captured phrasing rows. Best-effort — never throws (used by the
- * "Delete my data" flow, which also wipes local state + recordings).
+ * Delete the user's cloud data: the progress row + any server-captured phrasing
+ * rows. Best-effort — never throws (used by the "Delete my data" flow, which also
+ * wipes local state + recordings).
  */
 export async function deleteCloudData(userId: string): Promise<void> {
   if (!userId) return;
   try {
-    await databases.deleteDocument(DB, COL, userId);
+    await supabase.from('progress').delete().eq('user_id', userId);
   } catch {
-    // no doc yet / sync not configured — ignore
+    // no row / offline — ignore
   }
-  const phrasingCol = appwriteConfig.phrasingCollectionId;
-  if (phrasingCol) {
-    try {
-      const res = await databases.listDocuments(DB, phrasingCol, [
-        Query.equal('userId', userId),
-        Query.limit(100),
-      ]);
-      for (const d of res.documents) {
-        try {
-          await databases.deleteDocument(DB, phrasingCol, d.$id);
-        } catch {
-          // ignore individual failures
-        }
-      }
-    } catch {
-      // collection not configured / no rows — ignore
-    }
+  try {
+    await supabase.from('phrasings').delete().eq('user_id', userId);
+  } catch {
+    // no rows / offline — ignore
   }
 }
 
+/** Merge so neither offline-local nor cloud progress is ever lost. */
 export function mergeProgress(local: ProgressSnapshot, cloud: ProgressSnapshot): ProgressSnapshot {
   const localDate = local.streak.lastActiveDate ?? '';
   const cloudDate = cloud.streak.lastActiveDate ?? '';
@@ -255,7 +204,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 
 /** Push progress changes to the cloud (debounced). Call once after bootstrap. */
 export function startProgressSync(userId: string): void {
-  if (syncing || !isProgressSyncConfigured) return;
+  if (syncing || !isSupabaseConfigured) return;
   syncing = true;
   useAppStore.subscribe((state, prev) => {
     const changed =

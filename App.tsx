@@ -13,8 +13,11 @@ import {
   Gabarito_900Black,
 } from '@expo-google-fonts/gabarito';
 import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
+import * as Sentry from '@sentry/react-native';
+import { sentryDsn } from './src/config/env';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { useAppStore } from './src/store/useAppStore';
+import { supabase } from './src/lib/supabase';
 import { getCurrentUser } from './src/services/session';
 import { initAfterAuth } from './src/services/appBootstrap';
 import { syncDailyReminder, configureNotifications } from './src/services/notifications';
@@ -53,7 +56,19 @@ function ThemedRoot({ ready }: { ready: boolean }) {
   );
 }
 
-export default function App() {
+// Crash + error monitoring. Only initializes when a real DSN is set in app.json
+// (extra.sentryDsn) — otherwise it's a no-op, so local/placeholder runs are clean.
+if (sentryDsn) {
+  Sentry.init({
+    dsn: sentryDsn,
+    // Capture 100% of errors; sample a slice of performance traces.
+    tracesSampleRate: 0.2,
+    // Set to true temporarily if you need to debug Sentry itself.
+    debug: false,
+  });
+}
+
+function App() {
   const [fontsLoaded] = useFonts({
     Gabarito_400Regular,
     Gabarito_500Medium,
@@ -92,44 +107,40 @@ export default function App() {
     return () => sub.remove();
   }, [hydrated]);
 
-  // Once local state is loaded: check for an existing signed-in account. If one
-  // exists, restore it and reconcile local ↔ cloud progress. If not, the store's
-  // userId stays null and the navigator shows the Login screen (the login flow
-  // runs initAfterAuth itself on success). Anonymous sessions no longer exist.
+  // Once local state is loaded: restore the Supabase session. getCurrentUser()
+  // reads it from local storage (no network), so a returning user is never
+  // signed out for being offline — Supabase refreshes the token in the
+  // background. If there's no session, userId stays null and the navigator shows
+  // Login (the login flow runs initAfterAuth itself on success).
   useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
     (async () => {
-      try {
-        const user = await getCurrentUser();
-        if (cancelled) return;
-        if (!user) {
-          // Definitively no session (401) — clear any stale persisted identity
-          // so the gate routes to Login.
-          useAppStore.getState().clearAuthUser();
-          return;
-        }
-        useAppStore.getState().setAuthUser(user);
-        await initAfterAuth(user.id);
-      } catch {
-        // Couldn't validate (offline / timeout / server error). Don't sign the
-        // user out — keep the persisted identity so a returning user stays in
-        // and the app degrades gracefully; we re-validate on the next launch.
-        if (cancelled) return;
-        const uid = useAppStore.getState().userId;
-        if (uid) {
-          try {
-            await initAfterAuth(uid);
-          } catch {
-            // best-effort — cloud reconcile/sync will retry next launch
-          }
-        }
+      const user = await getCurrentUser();
+      if (cancelled) return;
+      if (!user) {
+        useAppStore.getState().clearAuthUser();
+        return;
       }
+      useAppStore.getState().setAuthUser(user);
+      await initAfterAuth(user.id);
     })();
     return () => {
       cancelled = true;
     };
   }, [hydrated]);
+
+  // Keep the app in sync with Supabase's auth state. The important case: when a
+  // refresh token expires or the session is revoked, Supabase emits SIGNED_OUT —
+  // we clear the identity so the gate routes to Login instead of leaving the user
+  // on a broken screen where every backend call 401s. (Our own sign-out already
+  // clears auth; calling it again here is idempotent.)
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') useAppStore.getState().clearAuthUser();
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
 
   return (
     <SafeAreaProvider>
@@ -143,3 +154,7 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+
+// Sentry.wrap enables native crash handling, touch/navigation breadcrumbs, and
+// (with the config plugin) source-mapped stack traces.
+export default Sentry.wrap(App);

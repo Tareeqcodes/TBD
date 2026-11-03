@@ -1,31 +1,29 @@
-import { Query } from 'react-native-appwrite';
-import { databases, functions } from '../lib/appwrite';
-import { appwriteConfig, isAppwriteConfigured, isPhrasingConfigured } from '../config/env';
+import { supabase } from '../lib/supabase';
+import { invokeAnalyze } from './analyzeFn';
+import { isSupabaseConfigured } from '../config/env';
 import { audioUriToBase64 } from '../lib/audioFile';
 import { getActiveLanguage, type Language } from '../store/useAppStore';
 import type { PhrasingMemory } from '../lib/phrasingMemory';
 
 // Client access to the server phrasing store (the account-keyed weakness
-// profile). The server writes items during rep grading and owns the spaced-
-// repetition schedule; the client reads them here and verifies fixes via the
-// analyze-rep `grade_phrase` action. Falls back gracefully when unconfigured —
-// the local phrasing memory still works offline.
+// profile) on Supabase. The server writes items during rep grading and owns the
+// spaced-repetition schedule; the client reads them here and verifies fixes via
+// the analyze-rep `grade_phrase` action. Falls back gracefully when offline —
+// the local phrasing memory still works.
 
-const { progressDatabaseId: DB, phrasingCollectionId: COL } = appwriteConfig;
-
-// Map a server phrasing document → the store's PhrasingMemory shape (the UI
-// reads this everywhere). timesSeen→count, timesCorrect→fixedCount.
-function mapDoc(doc: any): PhrasingMemory {
+// Map a Supabase phrasing row → the store's PhrasingMemory shape (the UI reads
+// this everywhere). times_seen→count, times_correct→fixedCount.
+function mapRow(row: any): PhrasingMemory {
   return {
-    said: doc.said ?? '',
-    natural: doc.natural ?? '',
-    issueType: doc.issueType ?? 'other',
-    count: doc.timesSeen ?? 1,
-    fixedCount: doc.timesCorrect ?? 0,
-    lastSeen: doc.lastSeenAt ?? doc.$updatedAt ?? new Date().toISOString(),
-    serverId: doc.$id,
-    nextDueAt: doc.nextDueAt,
-    status: doc.status,
+    said: row.said ?? '',
+    natural: row.natural_phrasing ?? '',
+    issueType: row.issue_type ?? 'other',
+    count: row.times_seen ?? 1,
+    fixedCount: row.times_correct ?? 0,
+    lastSeen: row.last_seen_at ?? new Date().toISOString(),
+    serverId: row.id,
+    nextDueAt: row.next_due_at ?? undefined,
+    status: row.status,
   };
 }
 
@@ -34,17 +32,19 @@ export async function fetchPhrasings(
   userId: string | null,
   language: Language = getActiveLanguage()
 ): Promise<PhrasingMemory[]> {
-  if (!isPhrasingConfigured || !userId) return [];
+  if (!isSupabaseConfigured || !userId) return [];
   try {
-    const res = await databases.listDocuments(DB, COL, [
-      Query.equal('userId', userId),
-      Query.equal('language', language),
-      Query.orderDesc('lastSeenAt'),
-      Query.limit(100),
-    ]);
-    return res.documents.map(mapDoc);
+    const { data, error } = await supabase
+      .from('phrasings')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('language', language)
+      .order('last_seen_at', { ascending: false })
+      .limit(100);
+    if (error || !data) return [];
+    return data.map(mapRow);
   } catch {
-    return []; // offline / not configured — the local memory still applies
+    return []; // offline — the local memory still applies
   }
 }
 
@@ -55,9 +55,9 @@ export interface GradePhraseResult {
   transcript?: string;
 }
 
-// Verify a spoken fix against its target natural phrasing. The server transcribes
-// (Whisper), scores similarity, and — when phrasingId is given — advances or
-// resets that item's spaced-repetition schedule. Silence never passes.
+// Verify a spoken fix against its target natural phrasing. The Edge Function
+// transcribes (Whisper), scores similarity, and — when phrasingId is given —
+// advances or resets that item's spaced-repetition schedule. Silence never passes.
 export async function gradePhrase(args: {
   audioUri: string;
   target: string;
@@ -65,25 +65,19 @@ export async function gradePhrase(args: {
   userId?: string | null;
   subscribed?: boolean;
 }): Promise<GradePhraseResult> {
-  if (!isAppwriteConfigured) return { status: 'error' };
+  if (!isSupabaseConfigured) return { status: 'error' };
   try {
     const audioBase64 = await audioUriToBase64(args.audioUri);
-    const execution = await functions.createExecution(
-      appwriteConfig.analyzeFunctionId,
-      JSON.stringify({
-        action: 'grade_phrase',
-        audioBase64,
-        mimeType: 'audio/m4a',
-        target: args.target,
-        phrasingId: args.phrasingId,
-        userId: args.userId ?? null,
-        subscribed: !!args.subscribed,
-        language: getActiveLanguage(),
-      }),
-      false
-    );
-    if (!execution.responseBody) return { status: 'error' };
-    return JSON.parse(execution.responseBody) as GradePhraseResult;
+    const data = await invokeAnalyze({
+      action: 'grade_phrase',
+      audioBase64,
+      mimeType: 'audio/m4a',
+      target: args.target,
+      phrasingId: args.phrasingId,
+      subscribed: !!args.subscribed,
+      language: getActiveLanguage(),
+    });
+    return (data as GradePhraseResult) ?? { status: 'error' };
   } catch {
     return { status: 'error' };
   }

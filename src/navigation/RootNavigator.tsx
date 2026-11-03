@@ -29,7 +29,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export function RootNavigator() {
   const colors = useColors();
   const hasCompletedOnboarding = useAppStore((s) => s.hasCompletedOnboarding);
-  // Signed in ⇔ a userId is set (validated against a live Appwrite session at
+  // Signed in ⇔ a userId is set (restored from the local Supabase session at
   // bootstrap; cleared when no session exists). Login is required after onboarding.
   const isSignedIn = useAppStore((s) => s.userId != null);
 

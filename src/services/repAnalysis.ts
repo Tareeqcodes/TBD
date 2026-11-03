@@ -1,5 +1,5 @@
-import { functions } from '../lib/appwrite';
-import { appwriteConfig, isAppwriteConfigured } from '../config/env';
+import { invokeAnalyze } from './analyzeFn';
+import { isSupabaseConfigured } from '../config/env';
 import { audioUriToBase64 } from '../lib/audioFile';
 import { getActiveLanguage, useAppStore, type DrillMode } from '../store/useAppStore';
 import type { RepAnalysis } from '../types/feedback';
@@ -34,53 +34,43 @@ export async function analyzeRep({
   userId = null,
   subscribed = false,
 }: AnalyzeArgs): Promise<RepAnalysis> {
-  if (!isAppwriteConfigured) {
+  if (!isSupabaseConfigured) {
     return {
       status: 'error',
       reason: 'not_configured',
-      message:
-        'Appwrite isn’t configured yet — fill the IDs in app.json (extra) and deploy the analyze-rep function.',
+      message: 'Supabase isn’t configured yet — fill supabaseUrl + supabaseAnonKey in app.json (extra).',
     };
   }
 
   try {
     const audioBase64 = await audioUriToBase64(audioUri);
 
-    const execution = await functions.createExecution(
-      appwriteConfig.analyzeFunctionId,
-      JSON.stringify({
-        audioBase64,
-        mimeType: 'audio/m4a',
-        mode,
-        promptText,
-        category,
-        userId,
-        subscribed,
-        language: getActiveLanguage(),
-        accent: useAppStore.getState().byLang[getActiveLanguage()]?.accent,
-        history: buildGradingHistory(),
-      }),
-      false // sync — we want the result back in this call
-    );
+    const data = await invokeAnalyze({
+      audioBase64,
+      mimeType: 'audio/m4a',
+      mode,
+      promptText,
+      category,
+      userId,
+      subscribed,
+      language: getActiveLanguage(),
+      accent: useAppStore.getState().byLang[getActiveLanguage()]?.accent,
+      history: buildGradingHistory(),
+    });
 
-    if (!execution.responseBody) {
-      return {
-        status: 'error',
-        reason: 'server',
-        message: `No body (exec status=${execution.status}, http=${execution.responseStatusCode}). A "failed" status = the function crashed or timed out — check its Executions log.`,
-      };
+    if (!data) {
+      // The request itself never completed — genuinely no connection / timeout.
+      return { status: 'error', reason: 'network', message: 'Analysis failed — check your connection.' };
     }
 
-    const parsed = JSON.parse(execution.responseBody) as RepAnalysis;
-    // The function answered but reported a failure (bad/missing API key,
-    // Whisper down, …). That is NOT the user being offline — tag it so the UI
-    // says what actually happened.
+    const parsed = data as RepAnalysis;
+    // The function answered but reported a failure (API key, Whisper down, …).
+    // That is NOT the user being offline — tag it so the UI says what happened.
     if (parsed.status === 'error' && !parsed.reason) {
       return { ...parsed, reason: 'server' };
     }
     return parsed;
   } catch (err) {
-    // The request itself never completed — genuinely no connection.
     const message = err instanceof Error ? err.message : 'Analysis failed.';
     return { status: 'error', reason: 'network', message };
   }

@@ -1,5 +1,5 @@
-import { functions } from '../lib/appwrite';
-import { appwriteConfig, isAppwriteConfigured } from '../config/env';
+import { invokeAnalyze } from './analyzeFn';
+import { isSupabaseConfigured } from '../config/env';
 import { entitled } from '../config/features';
 import { getActiveLanguage, useAppStore, type Language } from '../store/useAppStore';
 
@@ -46,27 +46,21 @@ export function fallbackResponseHint(): ResponseHint {
  */
 export async function fetchResponseHint(promptText: string, scenario?: string): Promise<ResponseHint> {
   const fallback = fallbackResponseHint();
-  if (!isAppwriteConfigured || !promptText.trim()) return fallback;
+  if (!isSupabaseConfigured || !promptText.trim()) return fallback;
   try {
-    const { userId, isSubscribed } = useAppStore.getState();
-    const execution = await functions.createExecution(
-      appwriteConfig.analyzeFunctionId,
-      JSON.stringify({
-        action: 'suggest_response_hint',
-        promptText,
-        scenario,
-        language: getActiveLanguage(),
-        userId,
-        subscribed: entitled(isSubscribed),
-      }),
-      false
-    );
-    const parsed = JSON.parse(execution.responseBody || '{}');
-    if (parsed.status === 'ok') {
+    const { isSubscribed } = useAppStore.getState();
+    const data = await invokeAnalyze({
+      action: 'suggest_response_hint',
+      promptText,
+      scenario,
+      language: getActiveLanguage(),
+      subscribed: entitled(isSubscribed),
+    });
+    if (data?.status === 'ok') {
       return {
-        starter: parsed.starter || fallback.starter,
-        buySecond: parsed.buy_second || fallback.buySecond,
-        holdGround: parsed.hold_ground || fallback.holdGround,
+        starter: data.starter || fallback.starter,
+        buySecond: data.buy_second || fallback.buySecond,
+        holdGround: data.hold_ground || fallback.holdGround,
       };
     }
   } catch {
